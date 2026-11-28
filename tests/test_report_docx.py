@@ -248,3 +248,16 @@ async def test_read_back_rejects_changed_cells_foreign_links_and_fields(tmp_path
     for edit, message in ((cell, "table cell"), (link, "external target"), (field, "field")):
         with pytest.raises(renderer.RenderError, match=message):
             renderer.verify(changed(edit), brief.tables_expected)
+
+
+async def test_one_report_renders_word_and_powerpoint_from_the_same_json(tmp_path):
+    pytest.importorskip("pptx")
+    http, catalog = labour_catalog(DATA, artifact_dir=str(tmp_path))
+    try:
+        payload = await respond(catalog.report(brief_spec(), pptx=True, docx=True))
+    finally:
+        await http.close()
+    names = [f["name"] for f in payload["artifact"]["files"]]
+    assert {"report.json", "report.pptx", "report.docx"} <= set(names)
+    report_json = read(payload, "report.json", tmp_path)
+    assert renderer.render_docx(report_json) == read(payload, "report.docx", tmp_path)

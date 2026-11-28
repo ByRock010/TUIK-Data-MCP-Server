@@ -52,6 +52,7 @@ from tuik_mcp.services.observations import (
 from tuik_mcp.utils.normalization import validate_id
 from tuik_mcp.utils.rendering import rendered
 
+PPTX_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 OPERATIONS = {
@@ -638,14 +639,27 @@ class ReportService:
         self,
         spec: ReportSpec | dict,
         *,
+        pptx: bool = False,
         docx: bool = False,
         docx_template: DocxTemplate | dict | None = None,
     ) -> Report:
+        if type(pptx) is not bool:
+            raise ValueError("pptx must be a boolean")
         if type(docx) is not bool:
             raise ValueError("docx must be a boolean")
         if docx_template is not None and not docx:
             raise ValueError("docx_template applies only with docx=true")
-        docx_renderer = None
+        renderers = []
+        if pptx:
+            try:
+                from tuik_mcp.reports.pptx import render_pptx
+            except ImportError as exc:
+                raise SourceError(
+                    "pptx_unavailable",
+                    "Install tuik-mcp with the [pptx-out] extra for PowerPoint briefings.",
+                    PORTAL,
+                ) from exc
+            renderers.append(("pptx", "report.pptx", PPTX_TYPE, render_pptx))
         if docx:
             template = DocxTemplate.model_validate(docx_template or {})
             try:
@@ -659,6 +673,8 @@ class ReportService:
 
             def docx_renderer(document: bytes) -> bytes:
                 return render_docx(document, template)
+
+            renderers.append(("docx", "report.docx", DOCX_TYPE, docx_renderer))
 
         spec = spec if isinstance(spec, ReportSpec) else ReportSpec.model_validate(spec)
         language = spec.language
@@ -897,7 +913,7 @@ class ReportService:
             spec=spec,
         )
         if status != "rejected":
-            manifest = await self.save(report, cache, docx_renderer)
+            manifest = await self.save(report, cache, renderers)
             report = report.model_copy(
                 update={"artifact": self.catalog.artifacts.summary(manifest)}
             )
@@ -1005,7 +1021,7 @@ class ReportService:
         ]
         return report.model_copy(update={"sections": sections})
 
-    async def save(self, report: Report, cache: dict[str, Loaded], docx_renderer=None):
+    async def save(self, report: Report, cache: dict[str, Loaded], renderers=()):
         document = report.model_dump(mode="json", exclude={"artifact"})
         report_json = json.dumps(document, ensure_ascii=False, indent=2).encode()
         rows = []
@@ -1150,14 +1166,14 @@ class ReportService:
             ),
             PendingFile(name="README.txt", role="notes", mime_type="text/plain", content=readme),
         ]
-        if docx_renderer is not None:
-            # The brief is drawn from the exact report.json bytes saved beside it.
+        for kind, name, mime_type, renderer in renderers:
+            # Every rendering is drawn from the exact report.json bytes saved beside it.
             try:
-                brief = await self.catalog.files.work(docx_renderer, report_json)
+                content = await self.catalog.files.work(renderer, report_json)
             except ValueError as exc:
-                raise SourceError("docx_failed", str(exc), PORTAL) from exc
+                raise SourceError(f"{kind}_failed", str(exc), PORTAL) from exc
             files.append(
-                PendingFile(name="report.docx", role="output", mime_type=DOCX_TYPE, content=brief)
+                PendingFile(name=name, role="output", mime_type=mime_type, content=content)
             )
         return await self.catalog.artifacts.create(
             kind="report",
