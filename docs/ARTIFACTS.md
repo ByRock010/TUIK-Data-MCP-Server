@@ -57,7 +57,7 @@ A server-local path is never reported as a download. A future hosted server (#10
 | `TUIK_ARTIFACT_RETAIN_SOURCES` | true | Keep the exact source file in each bundle |
 
 - **Immutable.** A bundle is written in a private staging directory and published with one rename. Its files are never modified.
-- **Persistent.** Bundles survive restarts: a new server process serves an older bundle until it expires.
+- **Persistent.** Bundles survive restarts. Saved reports remain available until expiry. Other bundles can be removed early to make room.
 - **No silent refresh.** Saving again downloads current data into a new bundle with a new ID; an old ID is never refreshed or substituted.
 - **Actionable failures:**
   - An expired bundle answers `expired`, with its expiry time.
@@ -72,6 +72,7 @@ A server-local path is never reported as a download. A future hosted server (#10
 - **No symlinks.** Files are created exclusively without following symlinks, inside a private (`0700`) root that must not itself be a symlink. A symlinked bundle or file, or a path that resolves outside the root, is refused.
 - **Bounded storage.** Expired, unreadable and abandoned staging directories are swept before each write. Staging directories are only swept after an hour, so a concurrent job is never interrupted.
 - **One quota for every writer.** `manifest.json` counts against the file and total limits like any other file; a selection too large for the manifest is refused. Saves running at the same time reserve their bytes under one lock, and a save that would overshoot waits for bundles in progress to publish, so stored and in-progress bytes never exceed the total. A cancelled save keeps its job slot until its worker thread exits.
+- **Report retention.** When retained reports leave insufficient quota for a new bundle, the server returns `artifact_storage_full`. A refresh does not evict its baseline.
 - **One writer.** The store expects a single server process per directory. Several processes sharing one directory may evict each other's bundles when the total budget is reached.
 
 ## Limits of this slice

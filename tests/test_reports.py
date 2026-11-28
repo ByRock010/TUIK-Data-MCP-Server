@@ -276,6 +276,204 @@ async def test_supported_comparisons_and_dates_pass(tmp_path):
     assert payload["status"] == "ok", [f["problems"] for f in findings(payload)]
 
 
+WITH_JANUARY = [*EVIDENCE, observation("january", "2026-01")]
+
+
+@pytest.mark.parametrize(
+    ("text", "claims", "problem"),
+    [
+        # January (8.4%) and March (8.0%) swapped, across sentences and within one.
+        (
+            "Ocak 2026'da oran %8,0 oldu. Mart 2026'da oran %8,4 oldu.",
+            [("rate", "%8,0"), ("january", "%8,4")],
+            "'Ocak 2026' is not a period of rate",
+        ),
+        (
+            "Oran Ocak 2026'da %8,0, Mart 2026'da %8,4 oldu.",
+            [("rate", "%8,0"), ("january", "%8,4")],
+            "is not a period of january",
+        ),
+        # A date leading the sentence scopes every parallel statement after it.
+        (
+            "Ocak 2026'da işsizlik oranı %8,4, işsiz sayısı 3.214 bin kişi oldu.",
+            [("january", "%8,4"), ("unemployed", "3.214 bin kişi")],
+            "'Ocak 2026' is not a period of unemployed",
+        ),
+        # A leading date in a clause of its own still belongs to the value after it.
+        (
+            "Ocak 2026'da, oran %8,0 oldu. Mart 2026'da, oran %8,4 oldu.",
+            [("rate", "%8,0"), ("january", "%8,4")],
+            "'Ocak 2026' is not a period of rate",
+        ),
+        # A count of persons stated as money, with the currency inside or after the quote.
+        (
+            "İşsiz sayısı 3.214 bin ABD doları.",
+            [("unemployed", "3.214 bin ABD doları")],
+            "not a currency ('dolar')",
+        ),
+        ("İşsiz sayısı 3.214 bin TL.", [("unemployed", "3.214 bin")], "not a currency ('tl')"),
+        (
+            "İşsiz sayısı 3.214 bin Amerikan doları.",
+            [("unemployed", "3.214 bin")],
+            "not a currency ('dolar')",
+        ),
+        ("İşsiz sayısı 3.214 bin Türk lirası.", [("unemployed", "3.214 bin")], "not a currency"),
+        # A physical unit other than the evidence's, in the quote or right after it.
+        ("İşsiz sayısı 3.214 bin ton.", [("unemployed", "3.214 bin ton")], "not 'ton'"),
+        ("İşsiz sayısı 3.214 bin adet.", [("unemployed", "3.214 bin")], "not 'adet'"),
+        # Any word in a quote that is not its scale or a known unit is unverified.
+        (
+            "İşsiz sayısı 3.214 bin varil.",
+            [("unemployed", "3.214 bin varil")],
+            "unrecognised unit or qualifier 'varil'",
+        ),
+        (
+            "İşsiz sayısı 3.214 bin megavat.",
+            [("unemployed", "3.214 bin megavat")],
+            "unrecognised unit or qualifier 'megavat'",
+        ),
+        # ... or before it, as a code or a symbol touching the digits.
+        ("İşsiz sayısı USD 3.214 bin.", [("unemployed", "3.214 bin")], "not a currency ('usd')"),
+        ("İşsiz sayısı $3.214 bin.", [("unemployed", "$3.214 bin")], "not a currency ('$')"),
+        # The national rate presented as a provincial one.
+        (
+            "Mart 2026'da İstanbul işsizlik oranı %8,0 oldu.",
+            [("rate", "%8,0")],
+            "'İstanbul' is not the geography of the bound evidence",
+        ),
+        (
+            "In Istanbul the rate was 8,0% in 2026-03.",
+            [("rate", "8,0%")],
+            "'Istanbul' is not the geography",
+        ),
+    ],
+)
+async def test_wrong_period_unit_or_scope_is_rejected(tmp_path, text, claims, problem):
+    spec = report_spec(summary(host(text, *claims)), evidence=WITH_JANUARY)
+    payload = await build(spec, tmp_path)
+    assert payload["status"] == "rejected" and payload["artifact"] is None
+    (finding,) = findings(payload)
+    messages = finding["problems"] + [p for c in finding["claims"] for p in c["problems"]]
+    assert any(problem in message for message in messages), messages
+    assert not list(tmp_path.rglob("report.json"))
+    # Under the draft policy the same text is kept, visibly unverified.
+    marked = await build({**spec, "on_unverified": "mark"}, tmp_path / "draft")
+    assert marked["status"] == "draft"
+    assert [f["status"] for f in findings(marked)] == ["unverified"]
+
+
+async def test_matching_period_unit_and_scope_pass(tmp_path):
+    spec = report_spec(
+        summary(
+            host(
+                "Ocak 2026'da oran %8,4 oldu. Mart 2026'da oran %8,0 oldu.",
+                ("january", "%8,4"),
+                ("rate", "%8,0"),
+            ),
+            host(
+                "Oran Ocak 2026'da %8,4, Mart 2026'da %8,0 oldu.",
+                ("january", "%8,4"),
+                ("rate", "%8,0"),
+            ),
+            host(
+                "Ocak 2026'da, oran %8,4 oldu. Mart 2026'da, oran %8,0 oldu.",
+                ("january", "%8,4"),
+                ("rate", "%8,0"),
+            ),
+            host(
+                "Mart 2026'da işsizlik oranı %8,0, işsiz sayısı 3.214 bin kişi oldu.",
+                ("rate", "%8,0"),
+                ("unemployed", "3.214 bin kişi"),
+            ),
+            # Source prose after a value is not its unit.
+            host("İşsizlik oranı %8,0 oldu (hanehalkı işgücü verileri).", ("rate", "%8,0")),
+            host("İşsiz sayısı 3.214 bin kişi.", ("unemployed", "3.214 bin kişi")),
+            host("Mart 2026'da Türkiye işsizlik oranı %8,0 oldu.", ("rate", "%8,0")),
+        ),
+        evidence=WITH_JANUARY,
+    )
+    payload = await build(spec, tmp_path)
+    assert payload["status"] == "ok", [f["problems"] for f in findings(payload)]
+    assert all(c["status"] == "verified" for f in findings(payload) for c in f["claims"])
+
+
+async def test_a_label_cannot_give_national_evidence_a_provincial_scope(tmp_path):
+    def labelled(label):
+        evidence = [
+            {**item, "label": label} if item["key"] == "rate" else item for item in EVIDENCE
+        ]
+        return report_spec(summary({"evidence": ["rate"]}), evidence=evidence)
+
+    refused = await build(labelled("İstanbul işsizlik oranı"), tmp_path)
+    assert refused["status"] == "error" and "rate: label names 'istanbul'" in refused["message"]
+    assert not list(tmp_path.rglob("report.json"))
+    allowed = await build(labelled("Türkiye işsizlik oranı"), tmp_path / "ok")
+    assert allowed["status"] == "ok"
+    (finding,) = findings(allowed)
+    assert finding["text"].startswith("Türkiye işsizlik oranı, 2026-03 döneminde %8,00")
+
+
+async def test_a_denominator_after_a_percent_is_not_its_unit(tmp_path):
+    spec = report_spec(
+        summary(
+            host("The unemployment rate was 8.0% of people in the labour force.", ("rate", "8.0%")),
+            host(
+                "Unemployed persons numbered 3,214 thousand people.",
+                ("unemployed", "3,214 thousand"),
+            ),
+        ),
+        language="en",
+    )
+    payload = await build(spec, tmp_path)
+    assert payload["status"] == "ok", [f["claims"] for f in findings(payload)]
+
+
+def test_each_quote_keeps_its_own_currency_and_unit():
+    usd = Fact(
+        key="x",
+        status="valid",
+        reason=None,
+        value=Decimal("1204"),
+        unit=UnitSpec(kind="currency", multiplier=6, currency="USD"),
+        change=False,
+        extremum=None,
+        periods={"2026-03"},
+    )
+    persons = fact("p", "3214", "persons", multiplier=3)
+    text = "İhracat 1,2 milyar ABD doları düzeyindeyken işsiz sayısı 3.214 bin kişi oldu."
+    bindings = [
+        ClaimBinding(evidence="x", quote="1,2 milyar ABD doları"),
+        ClaimBinding(evidence="p", quote="3.214 bin kişi"),
+    ]
+    claims, problems = check_text(text, bindings, {"x": usd, "p": persons}, "tr", [], {"2026-03"})
+    assert not problems and [c.status for c in claims] == ["verified", "verified"], claims
+    # A two-word currency after a money value is that value's own unit.
+    american = "İhracat 1,2 milyar Amerikan doları oldu."
+    binding = [ClaimBinding(evidence="x", quote="1,2 milyar")]
+    claims, problems = check_text(american, binding, {"x": usd}, "tr", [], {"2026-03"})
+    assert not problems and claims[0].status == "verified", claims
+    # Without a neighbouring quote the currency before a persons count still counts.
+    swapped = "İhracat düzeyindeyken işsiz sayısı ABD doları 3.214 bin kişi oldu."
+    claims, _ = check_text(swapped, bindings[1:], {"p": persons}, "tr", [], {"2026-03"})
+    assert claims[0].status == "rejected"
+
+
+def test_scope_follows_the_geography_named_by_the_evidence():
+    rate = {"r": fact("r", "8", "percent")}
+    binding = [ClaimBinding(evidence="r", quote="%8,0")]
+
+    def problems(text, labels):
+        claims, found = check_text(text, binding, rate, "tr", labels, {"2026-03"})
+        return found + [p for c in claims for p in c.problems]
+
+    # A province the evidence names may be stated, with its case suffix.
+    assert problems("İstanbul'da oran %8,0 oldu.", ["İstanbul"]) == []
+    assert problems("İzmir'de oran %8,0 oldu.", ["İstanbul"]) != []
+    # Provincial evidence is never stated as national.
+    assert any("national scope" in p for p in problems("Türkiye'de oran %8,0.", ["İstanbul"]))
+    assert problems("Türkiye'de oran %8,0.", []) == []
+
+
 async def test_marked_drafts_keep_unverified_text_visible(tmp_path):
     text = "Oran %8,5 oldu ve 12 ayın en iyisi."
     spec = report_spec(

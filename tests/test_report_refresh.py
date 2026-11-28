@@ -3,10 +3,11 @@ import json
 from pathlib import Path
 
 import httpx
+import pytest
 from test_observations import labour
 from test_reports import RATE, RESOURCE, host, observation, read, report_spec, rows, summary
 
-from tuik_mcp.artifacts import parse_uri
+from tuik_mcp.artifacts import PendingFile, parse_uri
 from tuik_mcp.clients.base import HttpClient
 from tuik_mcp.config import Settings
 from tuik_mcp.server import respond
@@ -100,6 +101,48 @@ async def test_refresh_distinguishes_new_periods_backfills_deletions_and_revisio
         assert before_digest != after_digest
         assert diff["previous_inputs"][0]["recipes"] == diff["current_inputs"][0]["recipes"]
         assert diff["previous_inputs"][0]["retained_as"] == "source-1.csv"
+    finally:
+        await source.close()
+
+
+@pytest.mark.parametrize("filler_kind", ["chart", "report"])
+async def test_refresh_never_evicts_unexpired_reports(tmp_path, filler_kind):
+    source = Source(tmp_path, artifact_max_total_bytes=1024 * 1024)
+    try:
+        store = source.catalog.artifacts
+        before = await respond(source.catalog.report(spec()))
+        old_id = before["artifact"]["artifact_id"]
+        old_manifest = store.manifest(old_id)
+        old_bytes, _ = store.read(old_id, "report.json")
+        old_size = sum(p.stat().st_size for p in store.bundle(old_id).iterdir())
+        # Leave less room than a refreshed bundle needs, with the baseline oldest.
+        filler = await store.create(
+            kind=filler_kind,
+            title="Quota fixture",
+            citation="Quota fixture",
+            inputs=[old_manifest.inputs[0].model_copy(update={"retained_as": None})],
+            files=[
+                PendingFile(
+                    name="filler.bin",
+                    role="data",
+                    mime_type="application/octet-stream",
+                    content=b"x" * (store.max_total - old_size - 3500),
+                )
+            ],
+        )
+        source.body = labour(*rows(RATE, CHANGED))
+        result = await respond(
+            source.catalog.report_refresh.refresh(before["artifact"]["manifest_uri"])
+        )
+        if filler_kind == "chart":
+            assert result["status"] == "refreshed"
+            assert not store.bundle(filler.artifact_id).exists()
+        else:
+            assert result["code"] == "artifact_storage_full"
+            assert store.manifest(filler.artifact_id) == filler
+            assert len(list(tmp_path.glob("art_*"))) == 2
+        assert store.manifest(old_id) == old_manifest
+        assert store.read(old_id, "report.json")[0] == old_bytes
     finally:
         await source.close()
 
