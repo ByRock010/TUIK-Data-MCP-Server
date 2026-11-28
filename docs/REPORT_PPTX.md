@@ -30,7 +30,10 @@ table, trend, comparison, methods and limitations, sources.
 
 - **Editable.** All text is native text in text boxes, tables are native
   tables and charts are native charts. Chart gaps stay gaps (`dispBlanksAs =
-  gap`): a missing period is never drawn as zero or interpolated. Series differ
+  gap`): a missing period is never drawn as zero or interpolated. Column charts
+  always include zero on the value axis (from zero for nonnegative values, to
+  zero for nonpositive ones), so bar lengths compare honestly; line charts keep
+  automatic scaling. Series differ
   by colour, line dash and marker shape, so they stay distinguishable in grey.
 - **Cited.** Every analytical slide has a compact note with the publisher, the
   resource IDs, the periods, the units and the retrieval date. Speaker notes

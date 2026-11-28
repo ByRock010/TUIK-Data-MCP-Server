@@ -22,7 +22,8 @@ from test_reports import (  # noqa: E402
     summary,
 )
 
-from tuik_mcp.models.report import Report  # noqa: E402
+from tuik_mcp.models.calculation import UnitSpec  # noqa: E402
+from tuik_mcp.models.report import Chart, ChartLine, Report  # noqa: E402
 from tuik_mcp.reports import pptx as renderer  # noqa: E402
 from tuik_mcp.server import respond  # noqa: E402
 
@@ -105,6 +106,8 @@ async def test_turkish_briefing_is_editable_and_matches_the_report(tmp_path):
     (frame,) = [shape for shape in prs.slides[2].shapes if shape.has_chart]
     chart = frame.chart
     assert chart.chart_type == XL_CHART_TYPE.LINE_MARKERS
+    # A line chart keeps automatic scaling.
+    assert chart.value_axis.minimum_scale is None
     assert chart.part.chart_workbook.xlsx_part is not None
     points = {p.period: p for p in report.sections[2].chart.series[0].points}
     periods = sorted(points)
@@ -186,6 +189,8 @@ async def test_drafts_are_marked_on_every_slide_and_long_content_continues(tmp_p
     assert [title(s) for s in prs.slides].count("Tablo (devam)") == 1
     (chart,) = [s.chart for slide in prs.slides for s in slide.shapes if s.has_chart]
     assert chart.chart_type == XL_CHART_TYPE.COLUMN_CLUSTERED
+    # Columns compare lengths: the axis starts at zero, never near the smallest value.
+    assert chart.value_axis.minimum_scale == 0 and chart.value_axis.maximum_scale is None
 
 
 async def test_rejected_reports_and_plain_reports_have_no_deck(tmp_path):
@@ -245,6 +250,32 @@ async def test_read_back_rejects_a_changed_cell_or_point_and_external_targets(tm
     for edit, message in ((cell, "table cell"), (point, "Chart values"), (link, "external")):
         with pytest.raises(renderer.RenderError, match=message):
             renderer.verify(changed(edit), deck.expected_tables, deck.expected_charts)
+
+
+def test_column_axes_include_zero_and_read_back_checks_it():
+    def chart(values):
+        return Chart(
+            type="bar",
+            unit=UnitSpec(kind="percent"),
+            frequency="month",
+            series=[
+                ChartLine(
+                    evidence="x",
+                    label="x",
+                    points=[
+                        {"period": f"2026-0{i + 1}", "status": "valid", "value": v}
+                        for i, v in enumerate(values)
+                    ],
+                )
+            ],
+            alt_text="x",
+        )
+
+    assert renderer.zero_bounds(chart(["29.73", "32.61"])) == (0.0, None)
+    assert renderer.zero_bounds(chart(["-1.5", "-0.2"])) == (None, 0.0)
+    assert renderer.zero_bounds(chart(["-1.5", "2"])) is None
+    line = chart(["29.73"]).model_copy(update={"type": "line"})
+    assert renderer.zero_bounds(line) is None
 
 
 def test_text_is_plain_and_pages_never_split_a_bullet():

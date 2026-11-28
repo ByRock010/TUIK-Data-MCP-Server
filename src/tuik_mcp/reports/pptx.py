@@ -461,6 +461,9 @@ class Deck:
         axis.axis_title.text_frame.text = plain(chart.unit_label or self.words["unknown"])
         self.style(axis.axis_title.text_frame.paragraphs[0].runs[0].font, MIN_POINTS, color=MUTED)
         graph.category_axis.tick_labels.font.size = Pt(MIN_POINTS)
+        bounds = zero_bounds(chart)
+        if bounds is not None:
+            axis.minimum_scale, axis.maximum_scale = bounds
         for index, plot_series in enumerate(graph.plots[0].series):
             color = RGBColor.from_string(SERIES_COLORS[index % len(SERIES_COLORS)])
             if chart.type == "line":
@@ -591,6 +594,27 @@ def stable_zip(content: bytes, stamp: str) -> bytes:
     return output.getvalue()
 
 
+def zero_bounds(chart: Chart) -> tuple[float | None, float | None] | None:
+    """Column lengths compare values, so their axis must include zero.
+
+    Nonnegative columns start at zero and nonpositive columns end at zero; mixed
+    columns already span zero. Line charts keep automatic scaling.
+    """
+    if chart.type != "bar":
+        return None
+    values = [
+        float(p.value)
+        for line in chart.series
+        for p in line.points
+        if p.value is not None and p.status == "valid"
+    ]
+    if values and min(values) >= 0:
+        return 0.0, None
+    if values and max(values) <= 0:
+        return None, 0.0
+    return None
+
+
 def render_pptx(document: bytes) -> bytes:
     """A PowerPoint deck of the validated report whose JSON is `document`."""
     if len(document) > MAX_REPORT_BYTES:
@@ -641,6 +665,11 @@ def verify(content: bytes, tables: list[list[list[str]]], charts: list[Chart]) -
                 raise RenderError(f"Chart values of {line.evidence} differ from the report")
         if graph.part.chart_workbook.xlsx_part is None:
             raise RenderError("A chart has no embedded data")
+        bounds = zero_bounds(chart)
+        if bounds is not None and (
+            (graph.value_axis.minimum_scale, graph.value_axis.maximum_scale) != bounds
+        ):
+            raise RenderError("A column chart's value axis does not start at zero")
     seen = set()
     stack = [prs.part]
     while stack:
