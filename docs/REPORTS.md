@@ -8,6 +8,9 @@ between formats.
 An editable [PowerPoint briefing](REPORT_PPTX.md) is requested with
 `pptx: true` alongside the report spec.
 
+An editable [Word brief](REPORT_DOCX.md) is requested with `docx: true`
+alongside the report spec.
+
 The client sends a `ReportSpec` (`tuik.report-spec/1`) and the server returns a
 `Report` (`tuik.report/1`). Both are defined in
 [`models/report.py`](../src/tuik_mcp/models/report.py). The server does four

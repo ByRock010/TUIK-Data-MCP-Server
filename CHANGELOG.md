@@ -8,6 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `build_tuik_report` with `docx: true` and the optional `docx-out` extra adds
+  an editable Word brief to the report bundle (#95). It has real heading
+  styles, editable paragraphs and tables with repeating header rows, numbered
+  captions, page headers and footers with page numbers, chart pictures beside
+  editable chart data, and a source list linked only to official hosts.
+  `docx_template` fills header and footer text from five fixed placeholders.
+  The brief is drawn from the saved `report.json` and read back before it is
+  returned.
+
 - `build_tuik_report` with `pptx: true` and the optional `pptx-out` extra adds
   an editable 16:9 PowerPoint briefing to the report bundle (#93). It has
   native text, tables and line/bar charts with embedded data, a source, period

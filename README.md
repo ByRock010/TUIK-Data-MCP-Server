@@ -501,6 +501,11 @@ an editable 16:9 briefing with native text, tables and line/bar charts whose
 data are embedded, a source note on every analytical slide and full citations
 in the speaker notes. See [PowerPoint briefings](docs/REPORT_PPTX.md).
 
+With the `docx-out` extra, `docx: true` adds `report.docx` to the same bundle:
+an editable Word brief with real headings, repeating table headers, numbered
+captions, page numbers and linked official sources. See
+[Word briefs](docs/REPORT_DOCX.md).
+
 ## Export a reviewed selection to Excel
 
 Use `get_tuik_observations` to inspect the reviewed recipe, filters and coverage.

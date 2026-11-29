@@ -37,6 +37,7 @@ from tuik_mcp.models.report import (
 from tuik_mcp.observations import BY_RESOURCE, SchemaChanged, unavailable
 from tuik_mcp.observations.workbooks import BY_WORKBOOK, WorkbookRecipe
 from tuik_mcp.reports.claims import Fact, check_text, geography_terms
+from tuik_mcp.reports.docx_template import DocxTemplate
 from tuik_mcp.reports.numbers import display, unit_label
 from tuik_mcp.reports.render import markdown
 from tuik_mcp.reports.templates import TEXT, finding_text
@@ -52,6 +53,7 @@ from tuik_mcp.utils.normalization import validate_id
 from tuik_mcp.utils.rendering import rendered
 
 PPTX_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 OPERATIONS = {
     "tr": {
@@ -633,10 +635,21 @@ class ReportService:
             inputs=result.inputs,
         )
 
-    async def build(self, spec: ReportSpec | dict, *, pptx: bool = False) -> Report:
+    async def build(
+        self,
+        spec: ReportSpec | dict,
+        *,
+        pptx: bool = False,
+        docx: bool = False,
+        docx_template: DocxTemplate | dict | None = None,
+    ) -> Report:
         if type(pptx) is not bool:
             raise ValueError("pptx must be a boolean")
-        pptx_renderer = None
+        if type(docx) is not bool:
+            raise ValueError("docx must be a boolean")
+        if docx_template is not None and not docx:
+            raise ValueError("docx_template applies only with docx=true")
+        renderers = []
         if pptx:
             try:
                 from tuik_mcp.reports.pptx import render_pptx
@@ -646,7 +659,23 @@ class ReportService:
                     "Install tuik-mcp with the [pptx-out] extra for PowerPoint briefings.",
                     PORTAL,
                 ) from exc
-            pptx_renderer = render_pptx
+            renderers.append(("pptx", "report.pptx", PPTX_TYPE, render_pptx))
+        if docx:
+            template = DocxTemplate.model_validate(docx_template or {})
+            try:
+                from tuik_mcp.reports.docx import render_docx
+            except ImportError as exc:
+                raise SourceError(
+                    "docx_unavailable",
+                    "Install tuik-mcp with the [docx-out] extra for Word briefs.",
+                    PORTAL,
+                ) from exc
+
+            def docx_renderer(document: bytes) -> bytes:
+                return render_docx(document, template)
+
+            renderers.append(("docx", "report.docx", DOCX_TYPE, docx_renderer))
+
         spec = spec if isinstance(spec, ReportSpec) else ReportSpec.model_validate(spec)
         language = spec.language
         cache: dict[str, Loaded] = {}
@@ -884,7 +913,7 @@ class ReportService:
             spec=spec,
         )
         if status != "rejected":
-            manifest = await self.save(report, cache, pptx_renderer)
+            manifest = await self.save(report, cache, renderers)
             report = report.model_copy(
                 update={"artifact": self.catalog.artifacts.summary(manifest)}
             )
@@ -992,7 +1021,7 @@ class ReportService:
         ]
         return report.model_copy(update={"sections": sections})
 
-    async def save(self, report: Report, cache: dict[str, Loaded], pptx_renderer=None):
+    async def save(self, report: Report, cache: dict[str, Loaded], renderers=()):
         document = report.model_dump(mode="json", exclude={"artifact"})
         report_json = json.dumps(document, ensure_ascii=False, indent=2).encode()
         rows = []
@@ -1137,19 +1166,14 @@ class ReportService:
             ),
             PendingFile(name="README.txt", role="notes", mime_type="text/plain", content=readme),
         ]
-        if pptx_renderer is not None:
-            # The deck is drawn from the exact report.json bytes saved beside it.
+        for kind, name, mime_type, renderer in renderers:
+            # Every rendering is drawn from the exact report.json bytes saved beside it.
             try:
-                deck = await self.catalog.files.work(pptx_renderer, report_json)
+                content = await self.catalog.files.work(renderer, report_json)
             except ValueError as exc:
-                raise SourceError("pptx_failed", str(exc), PORTAL) from exc
+                raise SourceError(f"{kind}_failed", str(exc), PORTAL) from exc
             files.append(
-                PendingFile(
-                    name="report.pptx",
-                    role="output",
-                    mime_type=PPTX_TYPE,
-                    content=deck,
-                )
+                PendingFile(name=name, role="output", mime_type=mime_type, content=content)
             )
         return await self.catalog.artifacts.create(
             kind="report",
