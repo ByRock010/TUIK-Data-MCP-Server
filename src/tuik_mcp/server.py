@@ -679,6 +679,15 @@ register_prompts(mcp)
 
 
 def main() -> None:
+    import os
+    from importlib.metadata import version
+
+    if os.environ.get("TUIK_ENABLE_MCP_APP") == "1":
+        from tuik_mcp.app import register
+
+        if version("mcp") != "1.30.0":
+            raise SystemExit("The optional MCP App requires the reviewed mcp==1.30.0.")
+        register(mcp)
     mcp.run(transport="stdio")
 
 
