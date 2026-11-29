@@ -13,7 +13,7 @@ is still unmeasured, so defer an office credential stack in the MCP server.
 | Portable XLSX / PPTX | Local immutable files with an artifact manifest. No office account. | Local readback found a workbook chart and six slides with an editable chart. The user must handle upload and any further update. |
 | Google Drive + Sheets | Drive converts the XLSX. Sheets reads values and updates a bounded native range. For a dedicated app, Google recommends the per-file delegated `drive.file` scope; these tests used the host-managed connection. | Import, readback and in-place retry verified. The chart stayed a native object. |
 | Google Drive + Slides | Drive converts PPTX. The Slides API edits native presentation objects; a Sheets chart can be linked separately. The same per-file scope is available. | Six slides, Turkish text, values, tables and the source note survived API readback. The editable chart became a raster image in this conversion. |
-| OneDrive + Excel | Graph can upload both packages and update supported business-hosted Excel workbook ranges through a persistent delegated session. File upload and workbook session list delegated `Files.ReadWrite`. Workbook session does not support personal Microsoft accounts or application permissions. | Documented capability. A signed-in test tenant was unavailable for round-trip verification. |
+| OneDrive + Excel | Graph can upload both packages and update supported business-hosted Excel workbook ranges through a persistent delegated session. File upload and workbook session list delegated `Files.ReadWrite`. Workbook session does not support personal Microsoft accounts or application permissions. | Excel for Mac rendered the synthetic XLSX, and a separate blank workbook preserved an adjacent note across repeated cell edits. Cloud access prevented a completed OneDrive round trip. |
 | OneDrive + PowerPoint | Graph can store and replace PPTX bytes by drive item ID. Its v1.0 endpoint index has no general slide or shape authoring surface. File replacement applies to the complete package. | Documented capability. Native edit and conversion fidelity remain untested. |
 
 Primary API references for [Drive conversion](https://developers.google.com/workspace/drive/api/guides/manage-uploads),
@@ -84,5 +84,21 @@ Import PPTX to native Slides in the same private folder for comparison.
 Check the page element types and read the source slide, chart caption and
 table. The imported chart is an image. Use the original PPTX to keep native
 PowerPoint chart editing. Google evidence is from API object and value
-readback. Slide layout, rendered workbook appearance and Microsoft round-trip
-fidelity remain unverified.
+readback. Slide layout and rendered Google workbook appearance remain
+unverified.
+
+## Microsoft verification
+
+In Excel for Mac 16.115, a new blank workbook displayed the synthetic
+January–March percentages as numeric values, the Turkish labels and the
+source note. A native chart plotted the three monthly rates. Writing the
+same value twice in `B5` preserved the synthetic note in `D5`. A separate
+XLSX recreated from these test values opened in the same application and
+displayed the table and all three chart points. Excel opened it read-only
+and required a sensitivity label to edit it. The original blank workbook's
+edits were verified in the active session.
+
+Microsoft 365 sign-in succeeded. Excel for the web requested another sign-in
+and the account's OneDrive host could not be resolved from the test browser.
+The cloud upload and persisted remote update remain unverified, as does
+PowerPoint conversion. The test used only new synthetic workbook content.
