@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Stop abandoned hosted HTTP calls and retain parse admission until in-flight
+  worker threads finish. Add a four-caller capacity replay (#103).
+
 ### Added
 
 - `build_tuik_report` with `docx: true` and the optional `docx-out` extra adds

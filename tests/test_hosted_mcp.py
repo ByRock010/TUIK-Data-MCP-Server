@@ -3,6 +3,9 @@
 import asyncio
 import base64
 import json
+import resource
+import sys
+import threading
 import time
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime
@@ -14,8 +17,10 @@ import pytest
 from mcp import ClientSession, McpError
 from mcp.client.streamable_http import streamable_http_client
 
+from tuik_mcp import hosted
 from tuik_mcp.hosted import MAX_REQUEST, METADATA, create_hosted_app
 from tuik_mcp.hosted_auth import READ, REPORTS, HostedSettings
+from tuik_mcp.services import files
 
 FIXTURES = Path(__file__).with_name("fixtures")
 ORIGIN = "https://pilot.example.test"
@@ -55,7 +60,9 @@ def headers(token):
 
 
 @asynccontextmanager
-async def app_client(tmp_path, *, blocking_upstream=None, blocking_issuer=None, **overrides):
+async def app_client(
+    tmp_path, *, blocking_upstream=None, blocking_issuer=None, source_starts=None, **overrides
+):
     introspections = []
     upstream = []
     config = configuration(tmp_path, **overrides)
@@ -96,11 +103,11 @@ async def app_client(tmp_path, *, blocking_upstream=None, blocking_issuer=None, 
     async def source(request):
         assert "authorization" not in request.headers
         upstream.append(request.url.path)
+        if source_starts is not None:
+            source_starts.append((request.url.path, time.monotonic()))
         if request.url.path == "/api/tr/dataflows":
             if blocking_upstream:
-                started, release = blocking_upstream
-                started.set()
-                await release.wait()
+                await blocking_upstream()
             return httpx.Response(200, content=(FIXTURES / "flows.json").read_bytes())
         if request.url.path.endswith("/file/csv"):
             return httpx.Response(
@@ -253,8 +260,13 @@ async def test_two_identities_share_source_and_keep_owned_data_across_restart(tm
 
 async def test_rate_and_active_call_admission(tmp_path):
     started, release = asyncio.Event(), asyncio.Event()
+
+    async def blocked():
+        started.set()
+        await release.wait()
+
     async with (
-        app_client(tmp_path, blocking_upstream=(started, release)) as (transport, _, _),
+        app_client(tmp_path, blocking_upstream=blocked) as (transport, _, _),
         httpx.AsyncClient(transport=transport, base_url=ORIGIN, headers=ACCEPT) as client,
         session(transport, "alice") as alice,
     ):
@@ -344,3 +356,192 @@ async def test_issuer_admission_releases_slots(tmp_path):
 def test_issuer_introspection_cannot_forward_to_other_origin(tmp_path):
     with pytest.raises(ValueError, match="issuer HTTPS origin"):
         configuration(tmp_path, introspection_url="https://other.example.test/introspect")
+
+
+@pytest.mark.parametrize("deadline", [False, True], ids=["disconnect", "deadline"])
+async def test_abandoned_http_call_cancels_async_source(tmp_path, monkeypatch, deadline):
+    started, cancelled, disconnect = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def blocked():
+        if started.is_set():
+            return
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            cancelled.set()
+
+    if deadline:
+        monkeypatch.setattr(hosted, "DEADLINE", 0.25)
+
+    async with app_client(tmp_path, blocking_upstream=blocked) as (transport, _, _):
+        sent = []
+
+        async def app(scope, receive, send):
+            # After the body, await the injected disconnect independently of the
+            # HTTPX test transport, which normally waits for a complete response.
+            body_finished = False
+
+            async def receive_body():
+                nonlocal body_finished
+                if body_finished and not deadline:
+                    await disconnect.wait()
+                    return {"type": "http.disconnect"}
+                message = await receive()
+                body_finished = not message.get("more_body")
+                return message
+
+            async def record(message):
+                sent.append(message)
+                await send(message)
+
+            await transport.app(scope, receive_body, record)
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=ORIGIN, headers=ACCEPT
+        ) as client:
+            request = asyncio.create_task(
+                client.post(
+                    "/mcp", headers=headers("alice"), json=tool_call("get_tuik_data", QUERY)
+                )
+            )
+            await asyncio.wait_for(started.wait(), timeout=3)
+            if deadline:
+                assert (await request).status_code == 504
+            else:
+                disconnect.set()
+                # HTTPX expects a complete ASGI response, whereas a vanished peer gets none.
+                with pytest.raises(AssertionError):
+                    await request
+                assert sent == []
+            await asyncio.wait_for(cancelled.wait(), timeout=3)
+        monkeypatch.setattr(hosted, "DEADLINE", 3)
+        async with httpx.AsyncClient(transport=transport, base_url=ORIGIN, headers=ACCEPT) as fresh:
+            result = await fresh.post(
+                "/mcp",
+                headers=headers("alice"),
+                json=tool_call("get_tuik_resource", {"resource_id": FLOW}),
+            )
+            assert result.json()["result"]["structuredContent"]["id"] == FLOW
+
+
+def tool_call(name, arguments=None):
+    return {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": {"name": name, "arguments": arguments or {}},
+    }
+
+
+async def test_deadline_holds_parse_slot_until_thread_finishes(tmp_path, monkeypatch):
+    original = files.parse_source
+    started, release = threading.Event(), threading.Event()
+
+    def slow_parse(*args, **kwargs):
+        started.set()
+        if not release.wait(timeout=5):
+            raise AssertionError("test did not release the worker")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(hosted, "DEADLINE", 1.5)
+    monkeypatch.setattr(files, "parse_source", slow_parse)
+    async with (
+        app_client(tmp_path) as (transport, _, _),
+        httpx.AsyncClient(transport=transport, base_url=ORIGIN, headers=ACCEPT) as client,
+    ):
+
+        async def submit(name, args=None):
+            return await client.post("/mcp", headers=headers("alice"), json=tool_call(name, args))
+
+        try:
+            assert (await submit("get_tuik_data", QUERY)).status_code == 504
+            assert started.is_set()
+            busy = await submit("get_tuik_resource", {"resource_id": FLOW})
+            assert "pilot_busy" in busy.json()["result"]["content"][0]["text"]
+        finally:
+            release.set()
+
+        async def wait_for_slot():
+            while True:
+                result = (await submit("get_tuik_resource", {"resource_id": FLOW})).json()["result"]
+                if not result.get("isError"):
+                    return
+                assert "pilot_busy" in result["content"][0]["text"]
+                await asyncio.sleep(0.12)
+
+        await asyncio.wait_for(wait_for_slot(), timeout=2)
+
+
+async def test_four_caller_capacity_with_recorded_source(tmp_path):
+    pytest.importorskip("matplotlib")
+    source_starts = []
+    callers = ("alice", "bob", "carol", "dave")
+    chart = {
+        "resource_id": FLOW,
+        "x": ["Zaman (2015-01)"],
+        "y": ["Gözlem Değeri"],
+        "decimal_separator": ",",
+        "last": 6,
+        "save": True,
+    }
+    async with (
+        app_client(tmp_path, subjects=set(callers), source_starts=source_starts) as (
+            transport,
+            _,
+            _,
+        ),
+        httpx.AsyncClient(transport=transport, base_url=ORIGIN, headers=ACCEPT) as client,
+    ):
+
+        async def measured(caller, tool, args):
+            start = time.perf_counter()
+            reply = await client.post("/mcp", headers=headers(caller), json=tool_call(tool, args))
+            elapsed = time.perf_counter() - start
+            return reply.json()["result"], elapsed
+
+        resource_args = {"resource_id": FLOW}
+        workload = (
+            ("get_tuik_data", QUERY),
+            ("chart_tuik_data", chart),
+            ("get_tuik_resource", resource_args),
+            ("get_tuik_resource", resource_args),
+        )
+        cold = await asyncio.gather(
+            *(measured(caller, *job) for caller, job in zip(callers, workload, strict=True))
+        )
+        warm = []
+        for _ in range(3):
+            warm.extend(
+                await asyncio.gather(
+                    *(measured(caller, "get_tuik_resource", resource_args) for caller in callers)
+                )
+            )
+        assert all(not result.get("isError") for result, _ in cold + warm)
+        assert cold[0][0]["structuredContent"]["rows"]
+        assert cold[1][0]["structuredContent"]["artifact"]["files"]
+
+        assert len(source_starts) == 2
+        interval = source_starts[1][1] - source_starts[0][1]
+        assert interval >= 0.49
+        for _ in range(6):
+            assert (
+                await client.post("/mcp", headers=headers("alice"), json=INIT)
+            ).status_code == 200
+        quota = await client.post("/mcp", headers=headers("alice"), json=INIT)
+        assert quota.status_code == 429
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        rss_mib = rss / (1024**2 if sys.platform == "darwin" else 1024)
+        # For these small cohorts nearest-rank p95 is the slowest sample.
+        print(
+            json.dumps(
+                {
+                    "cold_parse_save_ms": [round(seconds * 1_000, 1) for _, seconds in cold[:2]],
+                    "warm_metadata_samples": len(warm),
+                    "warm_metadata_p95_ms": round(max(seconds for _, seconds in warm) * 1_000, 1),
+                    "peak_process_rss_mib": round(rss_mib, 1),
+                    "mock_source_start_offsets_ms": [0, round(interval * 1_000, 1)],
+                    "quota_status": quota.status_code,
+                }
+            )
+        )
