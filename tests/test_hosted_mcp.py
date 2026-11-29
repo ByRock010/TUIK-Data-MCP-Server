@@ -3,7 +3,6 @@
 import asyncio
 import base64
 import json
-import resource
 import sys
 import threading
 import time
@@ -474,6 +473,7 @@ async def test_deadline_holds_parse_slot_until_thread_finishes(tmp_path, monkeyp
 
 
 async def test_four_caller_capacity_with_recorded_source(tmp_path):
+    resource = pytest.importorskip("resource")
     pytest.importorskip("matplotlib")
     source_starts = []
     callers = ("alice", "bob", "carol", "dave")
