@@ -8,6 +8,26 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `build_tuik_report` with `docx: true` and the optional `docx-out` extra adds
+  an editable Word brief to the report bundle (#95). It has real heading
+  styles, editable paragraphs and tables with repeating header rows, numbered
+  captions, page headers and footers with page numbers, chart pictures beside
+  editable chart data, and a source list linked only to official hosts.
+  `docx_template` fills header and footer text from five fixed placeholders.
+  The brief is drawn from the saved `report.json` and read back before it is
+  returned.
+
+- `build_tuik_report` with `pptx: true` and the optional `pptx-out` extra adds
+  an editable 16:9 PowerPoint briefing to the report bundle (#93). It has
+  native text, tables and line/bar charts with embedded data, a source, period
+  and unit note on every analytical slide, and full citations in the speaker
+  notes. The deck is drawn from the saved `report.json` and read back before
+  it is returned.
+
+- `build_tuik_report(pdf=true)` saves a searchable vector PDF with source links,
+  report dates, tables and findings alongside the canonical evidence bundle.
+  PDF authoring uses the optional `pdf-out` extra (#94).
+
 - Saved reports include their reusable recipe. Refresh compares reviewed official
   snapshots and links a revision ledger without overwriting the earlier bundle (#99).
 
@@ -126,7 +146,13 @@ All notable changes to this project are documented here. The format follows
   six bounded DataBrowser selections, compares exact export values and records
   the key-free pilot decision (#104).
 
+- Add an opt-in MCP App for the audited monthly national unemployment series,
+  with adjustable filters, an accessible plot table and bundle-backed CSV (#101).
+
 ### Changed
+
+- Document the office handoff pilot, including a reproducible Google Sheets
+  import and in-place update and the Google Slides chart conversion loss (#108).
 
 - Dataset-filtered searches (`search_tuik(kind="dataset")`, `search_tuik_datasets`)
   use hybrid ranking when the index has vectors (#80, ADR 0005 decision 10). On a
@@ -156,6 +182,9 @@ All notable changes to this project are documented here. The format follows
 - The User-Agent carries the installed package's major.minor version.
 
 ### Fixed
+
+- Stop abandoned hosted HTTP calls and retain parse admission until in-flight
+  worker threads finish. Add a four-caller capacity replay (#103).
 
 - Weekly live contracts accept bulletin dataflow links without the optional
   databrowser `categories/` path, which TÜİK stopped sending in November 2026.

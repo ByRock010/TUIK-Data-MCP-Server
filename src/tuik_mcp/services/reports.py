@@ -38,6 +38,7 @@ from tuik_mcp.models.report import (
 from tuik_mcp.observations import BY_RESOURCE, SchemaChanged, unavailable
 from tuik_mcp.observations.workbooks import BY_WORKBOOK, WorkbookRecipe
 from tuik_mcp.reports.claims import Fact, check_text, geography_terms
+from tuik_mcp.reports.docx_template import DocxTemplate
 from tuik_mcp.reports.numbers import display, unit_label
 from tuik_mcp.reports.render import markdown
 from tuik_mcp.reports.templates import TEXT, finding_text
@@ -51,6 +52,9 @@ from tuik_mcp.services.observations import (
 )
 from tuik_mcp.utils.normalization import validate_id
 from tuik_mcp.utils.rendering import rendered
+
+PPTX_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 OPERATIONS = {
     "tr": {
@@ -632,10 +636,61 @@ class ReportService:
             inputs=result.inputs,
         )
 
-    async def build(self, spec: ReportSpec | dict) -> Report:
+    async def build(
+        self,
+        spec: ReportSpec | dict,
+        *,
+        pptx: bool = False,
+        docx: bool = False,
+        docx_template: DocxTemplate | dict | None = None,
+        pdf: bool = False,
+    ) -> Report:
+        if type(pptx) is not bool:
+            raise ValueError("pptx must be a boolean")
+        if type(docx) is not bool:
+            raise ValueError("docx must be a boolean")
+        if type(pdf) is not bool:
+            raise ValueError("pdf must be a boolean")
+        if docx_template is not None and not docx:
+            raise ValueError("docx_template applies only with docx=true")
+        renderers = []
+        if pptx:
+            try:
+                from tuik_mcp.reports.pptx import render_pptx
+            except ImportError as exc:
+                raise SourceError(
+                    "pptx_unavailable",
+                    "Install tuik-mcp with the [pptx-out] extra for PowerPoint briefings.",
+                    PORTAL,
+                ) from exc
+            renderers.append(("pptx", "report.pptx", PPTX_TYPE, render_pptx))
+        if docx:
+            template = DocxTemplate.model_validate(docx_template or {})
+            try:
+                from tuik_mcp.reports.docx import render_docx
+            except ImportError as exc:
+                raise SourceError(
+                    "docx_unavailable",
+                    "Install tuik-mcp with the [docx-out] extra for Word briefs.",
+                    PORTAL,
+                ) from exc
+
+            def docx_renderer(document: bytes) -> bytes:
+                return render_docx(document, template)
+
+            renderers.append(("docx", "report.docx", DOCX_TYPE, docx_renderer))
+        if pdf:
+            try:
+                from tuik_mcp.reports.pdf import render_pdf
+            except ImportError as exc:
+                raise SourceError(
+                    "pdf_unavailable", "Install tuik-mcp with the [pdf-out] extra.", PORTAL
+                ) from exc
+            renderers.append(("pdf", "report.pdf", "application/pdf", render_pdf))
+
         report, cache = await self.resolve_report(spec)
         if report.status != "rejected":
-            manifest = await self.save(report, cache)
+            manifest = await self.save(report, cache, renderers=renderers)
             report = report.model_copy(
                 update={"artifact": self.catalog.artifacts.summary(manifest)}
             )
@@ -985,9 +1040,15 @@ class ReportService:
         return report.model_copy(update={"sections": sections})
 
     async def save(
-        self, report: Report, cache: dict[str, Loaded], *, extra: PendingFile | None = None
+        self,
+        report: Report,
+        cache: dict[str, Loaded],
+        *,
+        renderers=(),
+        extra: PendingFile | None = None,
     ):
         document = report.model_dump(mode="json", exclude={"artifact"})
+        report_json = json.dumps(document, ensure_ascii=False, indent=2).encode()
         rows = []
         for item in report.evidence:
             rows.append(
@@ -1110,41 +1171,52 @@ class ReportService:
             + "; ".join(i.resource_id for i in inputs)[:160]
             + f" · tuik-mcp raporu {report.report_id}"
         )
+        files = [
+            PendingFile(
+                name="report.json",
+                role="output",
+                mime_type="application/json",
+                content=report_json,
+            ),
+            PendingFile(
+                name="report.md",
+                role="output",
+                mime_type="text/markdown",
+                content=markdown(report).encode(),
+            ),
+            PendingFile(
+                name="evidence.csv",
+                role="data",
+                mime_type="text/csv",
+                content=csv_bytes(header, rows),
+            ),
+            PendingFile(name="README.txt", role="notes", mime_type="text/plain", content=readme),
+        ]
+        files.append(
+            PendingFile(
+                name=REPORT_RECIPE,
+                role="data",
+                mime_type="application/json",
+                content=report.spec.model_dump_json(indent=2).encode(),
+            )
+        )
+        if extra is not None:
+            files.append(extra)
+        for kind, name, mime_type, renderer in renderers:
+            # Every rendering is drawn from the exact report.json bytes saved beside it.
+            try:
+                content = await self.catalog.files.work(renderer, report_json)
+            except ValueError as exc:
+                raise SourceError(f"{kind}_failed", str(exc), PORTAL) from exc
+            files.append(
+                PendingFile(name=name, role="output", mime_type=mime_type, content=content)
+            )
         return await self.catalog.artifacts.create(
             kind="report",
             title=report.title[:200],
             citation=citation,
             inputs=inputs,
-            files=[
-                PendingFile(
-                    name="report.json",
-                    role="output",
-                    mime_type="application/json",
-                    content=json.dumps(document, ensure_ascii=False, indent=2).encode(),
-                ),
-                PendingFile(
-                    name="report.md",
-                    role="output",
-                    mime_type="text/markdown",
-                    content=markdown(report).encode(),
-                ),
-                PendingFile(
-                    name="evidence.csv",
-                    role="data",
-                    mime_type="text/csv",
-                    content=csv_bytes(header, rows),
-                ),
-                PendingFile(
-                    name="README.txt", role="notes", mime_type="text/plain", content=readme
-                ),
-                PendingFile(
-                    name=REPORT_RECIPE,
-                    role="data",
-                    mime_type="application/json",
-                    content=report.spec.model_dump_json(indent=2).encode(),
-                ),
-                *([extra] if extra is not None else []),
-            ],
+            files=files,
             sources=sources,
             transformations=[
                 "Evidence resolved from reviewed normalized observations (tuik.observation/1) "

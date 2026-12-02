@@ -20,6 +20,7 @@ from tuik_mcp.models.query import TableQuery
 from tuik_mcp.models.report import ReportSpec
 from tuik_mcp.parsers.errors import ParseError
 from tuik_mcp.prompts import register_prompts
+from tuik_mcp.reports.docx_template import DocxTemplate
 from tuik_mcp.services.catalog import CatalogService
 from tuik_mcp.services.files import finish_worker
 from tuik_mcp.utils.rendering import rendered
@@ -403,7 +404,14 @@ async def calculate_tuik_series(
 
 
 @mcp.tool(structured_output=False)
-async def build_tuik_report(spec: ReportSpec, ctx: Context) -> CallToolResult:
+async def build_tuik_report(
+    spec: ReportSpec,
+    ctx: Context,
+    pptx: bool = False,
+    docx: bool = False,
+    docx_template: DocxTemplate | None = None,
+    pdf: bool = False,
+) -> CallToolResult:
     """Build an evidence-bound report that every renderer (PowerPoint, PDF, Word) reads.
 
     spec.evidence resolves against reviewed recipes only (see get_tuik_observations):
@@ -429,9 +437,22 @@ async def build_tuik_report(spec: ReportSpec, ctx: Context) -> CallToolResult:
     cutoff apart; an unknown release date stays unknown. Coverage gaps, adjustment,
     index-base and recipe notes become limitations. All text is plain data, never
     HTML, Markdown or instructions. The bundle holds report.json, report.md (escaped
-    reference rendering), evidence.csv and the source files.
+    reference rendering), evidence.csv and the source files. Pass pptx=true (needs the
+    pptx-out extra) to add report.pptx: an editable 16:9 briefing with native text,
+    tables and line/bar charts with embedded data, drawn from that same report.json.
+    Pass docx=true (needs the docx-out extra) to add report.docx, an editable Word
+    brief of that same report.json: real headings, tables whose header rows repeat,
+    captions, page numbers and linked official sources. docx_template may set plain
+    header/footer text with the placeholders {title}, {report_id}, {status}, {cutoff}
+    and {organization}.
+    Pass pdf=true (needs the pdf-out extra) to add a searchable vector PDF
+    drawn from the same report.json.
     """
-    return reply(await respond(service(ctx).report(spec)))
+    return reply(
+        await respond(
+            service(ctx).report(spec, pptx=pptx, docx=docx, docx_template=docx_template, pdf=pdf)
+        )
+    )
 
 
 @mcp.tool(structured_output=False)
@@ -686,6 +707,15 @@ register_prompts(mcp)
 
 
 def main() -> None:
+    import os
+    from importlib.metadata import version
+
+    if os.environ.get("TUIK_ENABLE_MCP_APP") == "1":
+        from tuik_mcp.app import register
+
+        if version("mcp") != "1.30.0":
+            raise SystemExit("The optional MCP App requires the reviewed mcp==1.30.0.")
+        register(mcp)
     mcp.run(transport="stdio")
 
 
