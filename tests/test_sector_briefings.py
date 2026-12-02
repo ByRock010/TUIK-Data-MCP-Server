@@ -86,3 +86,19 @@ async def test_all_sector_formats_are_saved_in_one_manifest(tmp_path):
     assert {"report.json", "report.xlsx", "report.pdf", "report.pptx"} <= {
         f["name"] for f in payload["artifact"]["files"]
     }
+
+
+async def test_report_theme_cannot_add_an_unbound_directional_claim(tmp_path):
+    http, catalog = labour_catalog(DATA, artifact_dir=str(tmp_path))
+    spec = report_spec(
+        summary({"evidence": ["rate"]}),
+        theme={"header": "Unemployment rose"},
+        language="en",
+    )
+    try:
+        payload = await respond(catalog.report(spec, xlsx=True))
+    finally:
+        await http.close()
+    assert payload["status"] == "rejected", payload
+    assert any(problem.startswith("theme.header:") for problem in payload["problems"])
+    assert payload["artifact"] is None

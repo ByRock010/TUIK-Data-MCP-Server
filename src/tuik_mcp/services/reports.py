@@ -774,8 +774,10 @@ class ReportService:
         all_labels = labels_of(evidence)
         all_periods = set().union(*(f.periods for f in facts.values()))
         problems: list[str] = []
-        for name in ("title", "subtitle", "audience"):
-            value = getattr(spec, name)
+        headings = {"title": spec.title, "subtitle": spec.subtitle, "audience": spec.audience}
+        if spec.theme is not None:
+            headings["theme.header"] = spec.theme.header
+        for name, value in headings.items():
             if value:
                 _, found = check_text(value, [], {}, language, all_labels, all_periods)
                 problems += [f"{name}: {p}" for p in found]

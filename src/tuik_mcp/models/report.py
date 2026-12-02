@@ -226,7 +226,7 @@ class ReportTheme(BaseModel):
 
     @field_validator("logo_png")
     @classmethod
-    def normalize_logo(cls, value):
+    def normalize_logo(cls, value: str | None) -> str | None:
         if value is None:
             return None
         from PIL import Image
