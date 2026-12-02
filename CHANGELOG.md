@@ -148,6 +148,8 @@ All notable changes to this project are documented here. The format follows
 
 - Add an opt-in MCP App for the audited monthly national unemployment series,
   with adjustable filters, an accessible plot table and bundle-backed CSV (#101).
+- Add a local comparison for audited 2024 and 2025 province population counts,
+  with a separate national reference, İBBS crosswalk and artifact bundle (#107).
 
 ### Changed
 
