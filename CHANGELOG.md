@@ -143,6 +143,9 @@ All notable changes to this project are documented here. The format follows
   six bounded DataBrowser selections, compares exact export values and records
   the key-free pilot decision (#104).
 
+- Add an opt-in MCP App for the audited monthly national unemployment series,
+  with adjustable filters, an accessible plot table and bundle-backed CSV (#101).
+
 ### Changed
 
 - Document the office handoff pilot, including a reproducible Google Sheets

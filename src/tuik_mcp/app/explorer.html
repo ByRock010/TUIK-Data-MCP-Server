@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SCRIPT_HASH'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+  <title>TÜİK İşgücü Verileri</title>
+  <style>
+    :root { color-scheme: light dark; font: 100%/1.5 system-ui, sans-serif; }
+    body { margin: 0; padding: 1rem; background: Canvas; color: CanvasText; }
+    main { max-width: 64rem; margin: auto; }
+    h1 { margin: 0 0 .65rem; font-size: 1.4rem; }
+    form, .actions { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+    label { display: grid; gap: .25rem; font-weight: 600; }
+    button, select, input { font: inherit; padding: .45rem .6rem; border-radius: .3rem; }
+    input { width: 6ch; }
+    [hidden] { display: none !important; }
+    :focus-visible { outline: 3px solid LinkText; outline-offset: 3px; }
+    #status { min-height: 1.5em; margin-block: .6rem; }
+    img { max-width: 100%; height: auto; }
+    p { overflow-wrap: anywhere; }
+    .scroll { overflow: auto; max-height: 24rem; margin-block: 1rem; }
+    table { border-collapse: collapse; width: 100%; text-align: left; }
+    caption { text-align: left; font-weight: 700; margin-bottom: .5rem; }
+    th, td { border-bottom: 1px solid GrayText; padding: .4rem .6rem; }
+    td { font-variant-numeric: tabular-nums; }
+    textarea { box-sizing: border-box; width: 100%; font: 1rem/1.5 monospace; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Türkiye · İşsizlik oranı (15+)</h1>
+    <form>
+      <label>Mevsimsel düzeltme
+        <select name="adjustment">
+          <option value="adjusted">Mevsim etkilerinden arındırılmış</option>
+          <option value="original">Arındırılmamış</option>
+        </select>
+      </label>
+      <label>Cinsiyet
+        <select name="group">
+          <option value="all">Tümü</option>
+          <option value="total">Toplam</option>
+          <option value="women">Kadın</option>
+          <option value="men">Erkek</option>
+        </select>
+      </label>
+      <label>Ay sayısı <input name="months" type="number" min="2" max="36" required value="12"></label>
+      <button id="update" disabled>Uygula</button>
+    </form>
+    <p role="status" id="status">Veriler yükleniyor…</p>
+    <section id="result" hidden aria-label="Seçilen veriler">
+      <p id="coverage"></p>
+      <p id="citation"></p>
+      <img id="chart" alt="">
+      <div class="scroll" role="region" tabindex="0" aria-label="Aylık işsizlik oranı tablosu">
+        <table>
+          <caption>Grafikteki değerler (%)</caption>
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="actions">
+        <button id="load-csv" type="button">CSV dosyasını aç</button>
+        <button id="download" type="button" hidden>CSV dosyasını indir</button>
+      </div>
+      <label id="csv-preview" hidden>CSV içeriği
+        <textarea rows="5" readonly></textarea>
+      </label>
+    </section>
+  </main>
+  <script>SCRIPT_SOURCE</script>
+</body>
+</html>
