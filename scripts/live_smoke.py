@@ -44,8 +44,8 @@ def check_tools(names: list[str]) -> None:
     duplicates = len(names) - len(actual)
     if missing or unexpected or duplicates:
         raise AssertionError(
-            f"MCP tool inventory changed (missing: {missing}; unexpected: {unexpected}; "
-            f"duplicate entries: {duplicates})"
+            f"MCP tool inventory changed. Missing tools {missing}. Unexpected tools "
+            f"{unexpected}. Duplicate entries {duplicates}."
         )
 
 

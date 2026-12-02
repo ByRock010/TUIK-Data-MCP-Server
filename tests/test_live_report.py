@@ -71,9 +71,9 @@ def test_original_stdout_usage_still_works(smoke, monkeypatch, capsys):
 @pytest.mark.parametrize(
     "change, detail",
     [
-        ("missing", "missing: ['refresh_tuik_report']"),
-        ("unexpected", "unexpected: ['future_tool']"),
-        ("duplicate", "duplicate entries: 1"),
+        ("missing", "Missing tools ['refresh_tuik_report']"),
+        ("unexpected", "Unexpected tools ['future_tool']"),
+        ("duplicate", "Duplicate entries 1"),
     ],
 )
 def test_smoke_cli_fails_on_tool_inventory_drift(smoke, monkeypatch, tmp_path, change, detail):
