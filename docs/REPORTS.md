@@ -14,6 +14,10 @@ alongside the report spec.
 The optional [printable PDF output](REPORT_PDF.md) is requested with
 `pdf: true` alongside the report spec.
 
+Request `xlsx: true` for an editable evidence workbook. The
+[sector briefing packs](SECTOR_BRIEFINGS.md) supply pinned examples and themes
+for XLSX, PPTX and PDF from the same bundle.
+
 The client sends a `ReportSpec` (`tuik.report-spec/1`) and the server returns a
 `Report` (`tuik.report/1`). Both are defined in
 [`models/report.py`](../src/tuik_mcp/models/report.py). The server does four

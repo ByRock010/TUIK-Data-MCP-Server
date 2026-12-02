@@ -1,8 +1,12 @@
 """User-selected MCP workflows. Listing and reading prompts require no source calls."""
 
+import json
 from importlib.util import find_spec
 
 from mcp.server.fastmcp import FastMCP
+
+from tuik_mcp.models.report import Language, ThemePreset
+from tuik_mcp.reports.sectors import SCOPE, Sector, sector_spec
 
 SELECTION = """Before generating a report, show the selected indicator, observation period and
 frequency, geography, unit (including index base or multiplier if applicable),
@@ -110,3 +114,33 @@ labour force methodology document (benchmark A01).
 {SELECTION}
 
 {RECOVERY}"""
+
+    @mcp.prompt(title="Sector briefing")
+    def sector_briefing(
+        sector: Sector, language: Language = "tr", theme: ThemePreset = "publication"
+    ) -> str:
+        """Replay a pinned finance, manufacturing or local policy report."""
+        spec = sector_spec(sector, language, theme)
+        arguments = {
+            "spec": spec.model_dump(mode="json", exclude_none=True),
+            "xlsx": True,
+            "pptx": True,
+            "pdf": True,
+        }
+        instructions = {
+            "tr": (
+                "Bu örneği üretmek için aşağıdaki argümanlarla build_tuik_report çağır. "
+                "Üç dosyayı aynı manifestten al. snapshot_changed dönüyorsa yeni veriyi "
+                "eski örnekle birleştirmeden değişikliği bildir. Desteklenmeyen istekleri "
+                "bildir ve farklı bir göstergeyi onların yerine kullanma."
+            ),
+            "en": (
+                "Call build_tuik_report with the arguments below to replay the example. "
+                "Retrieve all three formats from the same manifest. If a snapshot changed, "
+                "report the change before using the newer data. Disclose unsupported requests "
+                "without substituting a different indicator."
+            ),
+        }
+        return f"{SCOPE[sector][language == 'en']}\n\n{instructions[language]}\n\n" + json.dumps(
+            arguments, ensure_ascii=False, indent=2
+        )

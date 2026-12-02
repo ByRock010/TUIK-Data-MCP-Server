@@ -714,11 +714,18 @@ class CatalogService:
         return await self.calculations.calculate(resource_id, operation, **specification)
 
     async def report(
-        self, spec, *, pptx: bool = False, docx: bool = False, docx_template=None, pdf: bool = False
+        self,
+        spec,
+        *,
+        pptx: bool = False,
+        docx: bool = False,
+        docx_template=None,
+        pdf: bool = False,
+        xlsx: bool = False,
     ):
         """Build a validated evidence-bound bundle with the requested report formats."""
         return await self.reports.build(
-            spec, pptx=pptx, docx=docx, docx_template=docx_template, pdf=pdf
+            spec, pptx=pptx, docx=docx, docx_template=docx_template, pdf=pdf, xlsx=xlsx
         )
 
     async def inspect(

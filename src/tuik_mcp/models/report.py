@@ -11,11 +11,14 @@ All text is plain data. It is never parsed as HTML, Markdown or a template, and
 control and formatting characters are refused.
 """
 
+import base64
+import binascii
 import unicodedata
 from datetime import date, datetime
+from io import BytesIO
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from tuik_mcp.artifacts import ArtifactSummary
 
@@ -60,6 +63,7 @@ Key = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")]
 PeriodText = Annotated[str, Field(min_length=4, max_length=7)]
 Filters = Annotated[dict[str, str], Field(max_length=12)]
 Language = Literal["tr", "en"]
+ThemePreset = Literal["publication", "institutional"]
 SectionKind = Literal["summary", "findings", "table", "chart", "methods", "limitations", "sources"]
 # Generated from the evidence; a spec may place them but gives them no content.
 GENERATED = ("methods", "limitations", "sources")
@@ -212,12 +216,51 @@ class SectionSpec(BaseModel):
         return self
 
 
+class ReportTheme(BaseModel):
+    """Bounded presentation options. All content stays inside the report bundle."""
+
+    model_config = ConfigDict(extra="forbid")
+    preset: ThemePreset = "publication"
+    header: Annotated[text_field(44) | None, AfterValidator(no_digits)] = None
+    logo_png: Annotated[str | None, Field(max_length=11_000)] = None
+
+    @field_validator("logo_png")
+    @classmethod
+    def normalize_logo(cls, value):
+        if value is None:
+            return None
+        from PIL import Image
+
+        try:
+            data = base64.b64decode(value, validate=True)
+            if len(data) > 8_192:
+                raise ValueError("Logo exceeds 8 KiB")
+            with Image.open(BytesIO(data), formats=("PNG",)) as image:
+                if not (1 <= image.width <= 160 and 1 <= image.height <= 64):
+                    raise ValueError("Logo must fit within 160 × 64 pixels")
+                if image.n_frames != 1:
+                    raise ValueError("Logo must be a single PNG image")
+                rgba = image.convert("RGBA")
+                rgba.info.clear()
+                buf = BytesIO()
+                rgba.save(buf, format="PNG")
+            if buf.tell() > 8_192:
+                raise ValueError("Normalized logo exceeds 8 KiB")
+            return base64.b64encode(buf.getvalue()).decode("ascii")
+        except (binascii.Error, OSError, Image.DecompressionBombError) as exc:
+            raise ValueError("Logo must be base64-encoded PNG data") from exc
+
+    def logo_bytes(self) -> bytes | None:
+        return base64.b64decode(self.logo_png) if self.logo_png is not None else None
+
+
 class ReportSpec(BaseModel):
     schema_version: Literal["tuik.report-spec/1"] = SPEC_VERSION
     title: text_field(200)
     subtitle: text_field(200) | None = None
     audience: text_field(200) | None = None
     language: Language = "tr"
+    theme: ReportTheme | None = None
     # Data cutoff: no evidence released or observed after this date.
     source_cutoff: date | None = None
     # reject: any unverified narrative refuses the report. mark: it is kept, visibly
