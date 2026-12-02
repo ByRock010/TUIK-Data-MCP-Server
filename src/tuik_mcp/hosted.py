@@ -260,9 +260,29 @@ class HostedBoundary:
 
         context = CALLER.set(identity.subject)
         try:
-            return await self.run_sdk(request, body, limit)
+            return await self.run_connected(request, body, limit)
         finally:
             CALLER.reset(context)
+
+    async def run_connected(self, request: Request, body: bytes, limit: int):
+        # The JSON transport does not consume disconnect messages while awaiting a reply.
+        # Cancelling the request lets the SDK terminate its stateless transport and handler.
+        async def disconnected():
+            while (await request.receive())["type"] != "http.disconnect":
+                pass
+
+        sdk = asyncio.create_task(self.run_sdk(request, body, limit))
+        peer = asyncio.create_task(disconnected())
+        try:
+            await asyncio.wait((sdk, peer), return_when=asyncio.FIRST_COMPLETED)
+            if peer.done():
+                peer.result()
+                raise ClientDisconnect
+            return sdk.result()
+        finally:
+            sdk.cancel()
+            peer.cancel()
+            await asyncio.gather(sdk, peer, return_exceptions=True)
 
     @staticmethod
     async def read_request(request: Request):
@@ -291,7 +311,8 @@ class HostedBoundary:
             if not sent:
                 sent = True
                 return {"type": "http.request", "body": body}
-            return await request.receive()
+            # Only run_connected reads the real ASGI channel after the body.
+            return await asyncio.Future()
 
         async def capture(message):
             nonlocal start, oversized

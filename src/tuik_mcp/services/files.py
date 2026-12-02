@@ -6,6 +6,7 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 
+from anyio import CancelScope
 from pydantic import TypeAdapter
 
 from tuik_mcp.cache import BytesTTLCache, MemoryTTLCache
@@ -29,13 +30,16 @@ async def finish_worker(function, *args, **kwargs):
     try:
         return await asyncio.shield(task)
     except asyncio.CancelledError:
-        while not task.done():
-            try:
-                await asyncio.shield(task)
-            except asyncio.CancelledError:
-                continue
-            except Exception:
-                break
+        # Hosted MCP closes an AnyIO transport cancel scope on disconnect. Shield
+        # the wait from repeated level cancellation while the real worker settles.
+        with CancelScope(shield=True):
+            while not task.done():
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    continue
+                except Exception:
+                    break
         if not task.cancelled():
             task.exception()  # Consume failures from a worker whose caller was cancelled.
         raise

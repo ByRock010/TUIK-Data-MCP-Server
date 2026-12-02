@@ -170,6 +170,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Stop abandoned hosted HTTP calls and retain parse admission until in-flight
+  worker threads finish. Add a four-caller capacity replay (#103).
+
 - Weekly live contracts accept bulletin dataflow links without the optional
   databrowser `categories/` path, which TÜİK stopped sending in November 2026.
   They check classification through the export catalog instead. The live MCP
