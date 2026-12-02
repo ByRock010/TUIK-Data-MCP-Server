@@ -97,7 +97,9 @@ async def compare(year: int, codes: list[str], http: HttpClient, store: Artifact
     if len(codes) > PROVINCE_COUNT or len(codes) != len(set(codes)):
         raise ValueError("Select at most 81 distinct İBBS level 3 province codes.")
     if unknown := set(codes) - allowed:
-        raise ValueError(f"Unsupported İBBS level 3 province codes: {', '.join(sorted(unknown))}.")
+        raise ValueError(
+            f"Unsupported İBBS level 3 province code selection {', '.join(sorted(unknown))}."
+        )
 
     portal = TuikPortal(http)
     bulletin = await portal.press(BULLETIN)
@@ -225,7 +227,10 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--year", type=int, choices=YEAR_COLUMNS, required=True)
     parser.add_argument(
-        "--province", action="append", default=[], help="İBBS level 3 code; repeatable"
+        "--province",
+        action="append",
+        default=[],
+        help="İBBS level 3 code. Repeat for each province.",
     )
     args = parser.parse_args(argv)
     try:
