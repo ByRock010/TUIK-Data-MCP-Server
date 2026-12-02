@@ -127,3 +127,35 @@ and VS Code verification, measured capacity and disconnect behavior, and the
 deployment gates in the ADR. Operating-quota durability across process
 restarts, source outage circuit breaking and production ingress alerting are
 also outside this local slice.
+
+### Capacity and cancellation replay
+
+Run the hosted integration suite with Python 3.13 and the `hosted,viz,dev`
+extras. Use `-s` to retain the capacity measurements.
+
+```sh
+python -m pytest -q -s tests/test_hosted_mcp.py
+```
+
+The capacity case starts four authorized callers together with one cold CSV
+parse, one saved chart, and two metadata calls. It then reads warm metadata
+in three batches of four and checks quota exhaustion. The isolated ASGI
+worker uses a synthetic issuer, a recorded TÜİK export and the default
+source pacing. The 29 November 2026 run on arm64 macOS with Python 3.13.5
+recorded 524 ms for parsing, 593 ms for saving, warm metadata p95 of 5.2 ms
+(12 calls, nearest rank), 151.4 MiB peak test-process RSS, and HTTP 429 after
+exhausting the caller's minute budget. The catalog and shared CSV requests
+started 502 ms apart. Only one download was needed, so this measures the
+general request interval and download reuse. A separate multi-file replay
+is needed to measure the six-second download interval. The RSS includes
+pytest and first chart rendering. Production VM, ingress and client overhead
+still need separate measurement.
+
+Once the request body is received, the worker watches for a peer disconnect
+while the SDK prepares its JSON response. A disconnect stops async input
+work and sends no response to the vanished peer. A connected caller still
+receives HTTP 504 at the deadline. If an internal worker thread has started,
+its admission slot stays occupied until the thread settles. An atomically
+published bundle follows the usual retention window. The regression suite
+checks upstream cancellation for a disconnect and a deadline, then checks
+that a stalled thread blocks another call until it finishes.

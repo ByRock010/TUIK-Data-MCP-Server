@@ -5,6 +5,12 @@ PowerPoint (#93), PDF (#94) and Word (#95) render the same `report.json`. They
 never fetch, recalculate or write prose, so numbers and citations cannot drift
 between formats.
 
+An editable [PowerPoint briefing](REPORT_PPTX.md) is requested with
+`pptx: true` alongside the report spec.
+
+An editable [Word brief](REPORT_DOCX.md) is requested with `docx: true`
+alongside the report spec.
+
 The optional [printable PDF output](REPORT_PDF.md) is requested with
 `pdf: true` alongside the report spec.
 

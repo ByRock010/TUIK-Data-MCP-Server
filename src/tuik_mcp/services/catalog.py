@@ -711,9 +711,13 @@ class CatalogService:
         """Auditable derived values from reviewed observations (#89)."""
         return await self.calculations.calculate(resource_id, operation, **specification)
 
-    async def report(self, spec, *, pdf: bool = False):
-        """A validated, evidence-bound report and its bundle (#91)."""
-        return await self.reports.build(spec, pdf=pdf)
+    async def report(
+        self, spec, *, pptx: bool = False, docx: bool = False, docx_template=None, pdf: bool = False
+    ):
+        """Build a validated evidence-bound bundle with the requested report formats."""
+        return await self.reports.build(
+            spec, pptx=pptx, docx=docx, docx_template=docx_template, pdf=pdf
+        )
 
     async def inspect(
         self,
