@@ -28,6 +28,9 @@ All notable changes to this project are documented here. The format follows
   report dates, tables and findings alongside the canonical evidence bundle.
   PDF authoring uses the optional `pdf-out` extra (#94).
 
+- Saved reports include their reusable recipe. Refresh compares reviewed official
+  snapshots and links a revision ledger without overwriting the earlier bundle (#99).
+
 - `query_tuik_dimensions` adds an opt-in bounded DataBrowser pilot for six
   audited dataflows. It exposes versioned dimension codelists and confirmed
   coded selections with exact observation values and provenance (#105).

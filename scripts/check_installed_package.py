@@ -25,6 +25,7 @@ TOOLS = {
     "get_tuik_observations",
     "calculate_tuik_series",
     "build_tuik_report",
+    "refresh_tuik_report",
     "export_tuik_workbook",
     "query_tuik_dimensions",
     "list_tuik_themes",

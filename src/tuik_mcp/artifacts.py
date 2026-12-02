@@ -27,7 +27,7 @@ import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -134,6 +134,14 @@ def parse_uri(value: str) -> tuple[str, str]:
 
 def valid_name(name: str) -> bool:
     return bool(FILE_NAME.fullmatch(name)) and ".." not in name
+
+
+class ArtifactEntry(NamedTuple):
+    created_at: datetime
+    expires_at: datetime
+    size: int
+    path: Path
+    kind: str | None = None
 
 
 class ArtifactStore:
@@ -317,10 +325,15 @@ class ArtifactStore:
         with self.space:
             while True:
                 stored = self._sweep(base, reserve=self.reserved + size)[1]
-                if stored + self.reserved + size <= self.max_total or not self.reserved:
+                if stored + self.reserved + size <= self.max_total:
                     break
-                # Only bundles in progress fill the budget: wait for them to publish,
-                # after which they can be evicted like any other bundle.
+                if not self.reserved:
+                    raise ArtifactError(
+                        "artifact_storage_full",
+                        "Retained reports fill the artifact budget. Wait for them to expire "
+                        "or increase the storage limit.",
+                    )
+                # A write in progress can release space or publish an evictable bundle.
                 self.space.wait()
             self.reserved += size
 
@@ -338,8 +351,8 @@ class ArtifactStore:
 
     # Retention ---------------------------------------------------------------
 
-    def entries(self, base: Path) -> list[tuple[datetime, datetime, int, Path]]:
-        """(created, expires, bytes, path) of bundles; broken or abandoned ones are expired."""
+    def entries(self, base: Path) -> list[ArtifactEntry]:
+        """List stored bundles; broken or abandoned entries are treated as expired."""
         expired = datetime.min.replace(tzinfo=UTC)
         found = []
         for path in base.iterdir():
@@ -349,7 +362,7 @@ class ArtifactStore:
                 # Another job may still be writing it; only leftovers of a crash expire.
                 age = datetime.now(UTC).timestamp() - path.stat().st_mtime
                 if age > STAGING_GRACE_SECONDS:
-                    found.append((expired, expired, 0, path))
+                    found.append(ArtifactEntry(expired, expired, 0, path))
                 continue
             if not ARTIFACT_ID.fullmatch(path.name):
                 continue
@@ -357,13 +370,15 @@ class ArtifactStore:
                 manifest = ArtifactManifest.model_validate_json((path / MANIFEST).read_bytes())
                 size = sum(f.stat().st_size for f in path.iterdir() if f.is_file())
             except (OSError, ValidationError, ValueError):
-                found.append((expired, expired, 0, path))
+                found.append(ArtifactEntry(expired, expired, 0, path))
                 continue
-            found.append((manifest.created_at, manifest.expires_at, size, path))
+            found.append(
+                ArtifactEntry(manifest.created_at, manifest.expires_at, size, path, manifest.kind)
+            )
         return found
 
     def sweep(self, base: Path | None = None) -> list[str]:
-        """Drop expired, broken and abandoned bundles, then the oldest ones over budget."""
+        """Drop expired or broken bundles, then evictable bundles over budget."""
         base = base or self.base()
         with self.space:
             return self._sweep(base, reserve=self.reserved)[0]
@@ -372,20 +387,26 @@ class ArtifactStore:
         """Removed bundle IDs and the bytes still stored; the caller holds `space`."""
         now = datetime.now(UTC)
         removed = []
-        kept = []
-        for created, expires, size, path in self.entries(base):
-            if expires <= now:
-                shutil.rmtree(path, ignore_errors=True)
-                removed.append(path.name)
+        retained = 0
+        evictable = []
+        for entry in self.entries(base):
+            if entry.expires_at <= now:
+                shutil.rmtree(entry.path, ignore_errors=True)
+                removed.append(entry.path.name)
+            elif entry.kind == "report":
+                # A refresh must be able to refer back to any unexpired report.
+                retained += entry.size
             else:
-                kept.append((created, size, path))
-        total = sum(size for _, size, _ in kept)
-        for _, size, path in sorted(kept):
+                evictable.append(entry)
+        total = retained + sum(entry.size for entry in evictable)
+        if retained + reserve > self.max_total:
+            return removed, total
+        for entry in sorted(evictable):
             if total + reserve <= self.max_total:
                 break
-            shutil.rmtree(path, ignore_errors=True)
-            removed.append(path.name)
-            total -= size
+            shutil.rmtree(entry.path, ignore_errors=True)
+            removed.append(entry.path.name)
+            total -= entry.size
         return removed, total
 
     # Reading -----------------------------------------------------------------
@@ -474,7 +495,7 @@ def main(argv=None) -> int:
         if args.command == "list":
             base = store.base()
             store.sweep(base)
-            for created, expires, size, path in sorted(store.entries(base)):
+            for created, expires, size, path, _ in sorted(store.entries(base)):
                 if ARTIFACT_ID.fullmatch(path.name):
                     print(
                         f"{path.name}  {created.isoformat()}  "
