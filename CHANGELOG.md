@@ -185,6 +185,8 @@ All notable changes to this project are documented here. The format follows
 
 - Stop abandoned hosted HTTP calls and retain parse admission until in-flight
   worker threads finish. Add a four-caller capacity replay (#103).
+- Pause hosted fetches to a failing TÜİK host with a paced recovery probe
+  and retain normal cache expiry during outages (#103).
 
 - Weekly live contracts accept bulletin dataflow links without the optional
   databrowser `categories/` path, which TÜİK stopped sending in November 2026.
