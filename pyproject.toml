@@ -28,6 +28,8 @@ viz = ["matplotlib>=3.9,<4"]
 pptx-out = ["python-pptx>=1,<2"]
 # Editable Word briefs from validated reports (#95); charts reuse the viz renderer.
 docx-out = ["python-docx>=1.1,<2", "matplotlib>=3.9,<4"]
+# Printable report artifacts. PDF parsing remains available in the core install.
+pdf-out = ["reportlab>=4.2,<5"]
 # Hybrid semantic search (#21): ONNX multilingual-e5-small embeddings, no PyTorch.
 semantic = ["fastembed>=0.7,<1"]
 fixtures = []  # Compatibility extra; all corpus readers are now runtime dependencies.

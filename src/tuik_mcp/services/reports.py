@@ -642,11 +642,14 @@ class ReportService:
         pptx: bool = False,
         docx: bool = False,
         docx_template: DocxTemplate | dict | None = None,
+        pdf: bool = False,
     ) -> Report:
         if type(pptx) is not bool:
             raise ValueError("pptx must be a boolean")
         if type(docx) is not bool:
             raise ValueError("docx must be a boolean")
+        if type(pdf) is not bool:
+            raise ValueError("pdf must be a boolean")
         if docx_template is not None and not docx:
             raise ValueError("docx_template applies only with docx=true")
         renderers = []
@@ -675,6 +678,14 @@ class ReportService:
                 return render_docx(document, template)
 
             renderers.append(("docx", "report.docx", DOCX_TYPE, docx_renderer))
+        if pdf:
+            try:
+                from tuik_mcp.reports.pdf import render_pdf
+            except ImportError as exc:
+                raise SourceError(
+                    "pdf_unavailable", "Install tuik-mcp with the [pdf-out] extra.", PORTAL
+                ) from exc
+            renderers.append(("pdf", "report.pdf", "application/pdf", render_pdf))
 
         spec = spec if isinstance(spec, ReportSpec) else ReportSpec.model_validate(spec)
         language = spec.language

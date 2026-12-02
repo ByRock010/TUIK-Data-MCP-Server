@@ -409,6 +409,7 @@ async def build_tuik_report(
     pptx: bool = False,
     docx: bool = False,
     docx_template: DocxTemplate | None = None,
+    pdf: bool = False,
 ) -> CallToolResult:
     """Build an evidence-bound report that every renderer (PowerPoint, PDF, Word) reads.
 
@@ -443,9 +444,13 @@ async def build_tuik_report(
     captions, page numbers and linked official sources. docx_template may set plain
     header/footer text with the placeholders {title}, {report_id}, {status}, {cutoff}
     and {organization}.
+    Pass pdf=true (needs the pdf-out extra) to add a searchable vector PDF
+    drawn from the same report.json.
     """
     return reply(
-        await respond(service(ctx).report(spec, pptx=pptx, docx=docx, docx_template=docx_template))
+        await respond(
+            service(ctx).report(spec, pptx=pptx, docx=docx, docx_template=docx_template, pdf=pdf)
+        )
     )
 
 

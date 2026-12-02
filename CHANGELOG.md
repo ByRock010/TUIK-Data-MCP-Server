@@ -24,6 +24,10 @@ All notable changes to this project are documented here. The format follows
   notes. The deck is drawn from the saved `report.json` and read back before
   it is returned.
 
+- `build_tuik_report(pdf=true)` saves a searchable vector PDF with source links,
+  report dates, tables and findings alongside the canonical evidence bundle.
+  PDF authoring uses the optional `pdf-out` extra (#94).
+
 - `query_tuik_dimensions` adds an opt-in bounded DataBrowser pilot for six
   audited dataflows. It exposes versioned dimension codelists and confirmed
   coded selections with exact observation values and provenance (#105).
