@@ -16,6 +16,38 @@ from mcp.client.stdio import stdio_client
 
 from tuik_mcp.config import Settings
 
+EXPECTED_TOOLS = frozenset(
+    {
+        "build_tuik_report",
+        "calculate_tuik_series",
+        "chart_tuik_data",
+        "export_tuik_workbook",
+        "get_tuik_data",
+        "get_tuik_observations",
+        "get_tuik_resource",
+        "inspect_tuik_data",
+        "list_tuik_themes",
+        "query_tuik_dimensions",
+        "read_tuik_document",
+        "refresh_tuik_report",
+        "search_tuik",
+        "search_tuik_classifications",
+        "search_tuik_datasets",
+    }
+)
+
+
+def check_tools(names: list[str]) -> None:
+    actual = set(names)
+    missing = sorted(EXPECTED_TOOLS - actual)
+    unexpected = sorted(actual - EXPECTED_TOOLS)
+    duplicates = len(names) - len(actual)
+    if missing or unexpected or duplicates:
+        raise AssertionError(
+            f"MCP tool inventory changed (missing: {missing}; unexpected: {unexpected}; "
+            f"duplicate entries: {duplicates})"
+        )
+
 
 async def bulletin_to_csv(call, resource_id):
     """Follow an explicit bulletin dataflow choice, rather than an unrelated catalog hit."""
@@ -143,6 +175,9 @@ async def run(*, indexed_only=False, index_query="Altın Hariç Dış Ticaret Ha
         async with ClientSession(read, write) as session:
             await session.initialize()
             tools = await session.list_tools()
+            names = [tool.name for tool in tools.tools]
+            if not indexed_only:
+                check_tools(names)
             report = {
                 "mode": "indexed_only" if indexed_only else "full",
                 "package_version": version("tuik-mcp"),
@@ -151,7 +186,7 @@ async def run(*, indexed_only=False, index_query="Altın Hariç Dış Ticaret Ha
                     "request_interval_seconds": Settings.from_env().min_interval_seconds,
                     "download_interval_seconds": Settings.from_env().download_interval_seconds,
                 },
-                "tools": [t.name for t in tools.tools],
+                "tools": names,
                 "searches": {},
             }
 
