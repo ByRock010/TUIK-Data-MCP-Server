@@ -141,6 +141,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Document the office handoff pilot, including a reproducible Google Sheets
+  import and in-place update and the Google Slides chart conversion loss (#108).
+
 - Dataset-filtered searches (`search_tuik(kind="dataset")`, `search_tuik_datasets`)
   use hybrid ranking when the index has vectors (#80, ADR 0005 decision 10). On a
   pre-registered, source-reviewed evaluation (1,887 pairs, one index build) the
