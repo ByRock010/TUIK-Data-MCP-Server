@@ -31,9 +31,9 @@ without the rendering step.
 
 | File | Turkish | English | Checked |
 | --- | --- | --- | --- |
-| `report.pptx` | 6 slides, 6 rendered pages | 6 slides, 6 rendered pages | Table cells equal the report (5 rows). The line chart is native with embedded data. Speaker notes are on every slide. Minimum font is 12 pt |
+| `report.pptx` | 6 slides, 6 rendered pages | 6 slides, 6 rendered pages | Table cells equal the report (5 rows). The line chart is native with embedded data. Every slide has non-empty speaker notes. No text, table cells included, is below 12 pt |
 | `report.docx` | 4 rendered pages | 4 rendered pages | 7 `Heading 1` sections equal the report. The KPI table equals the report, and both tables repeat their header row. One chart picture. The only link is official (`veriportali.tuik.gov.tr`) |
-| `report.pdf` | 3 pages | 3 pages | Every evidence value is searchable text (signed number). There is one source link |
+| `report.pdf` | 3 pages | 3 pages | Each of the 5 KPI table rows, read between the table's rules, has the report's label, period, value and status, tied to its evidence ID. There is one source link |
 
 ### Visual review
 
@@ -57,9 +57,15 @@ Earlier, longer drafts were reviewed for #93 and #95 (an 8-slide deck and a
   `report.json`. The PDF from #94 shows the dates, sources and evidence IDs, but
   not the report ID. The harness records this as `report_id_shown: false`, and it
   should be fixed in the PDF renderer before the release slice is accepted.
-- In PDF tables, a wrapped value cell (`-0.60 percentage` / `points`) is
-  extracted interleaved with neighbouring cells. Values are still searchable by
-  number; this is a property of PDF text extraction, not a rendering error.
+- In PDF tables, a wrapped cell (`-0.60 percentage` / `points`, or an ID broken
+  mid-token) is interleaved with neighbouring cells in plain text extraction.
+  The check therefore reads the table row by row between its horizontal rules
+  and rejoins wrapped cells. A page-wide search would accept a wrong cell whose
+  value also appears in the summary.
+- `tests/test_release_artifacts.py` also refuses deliberately regressed files:
+  - a PDF whose KPI cell was changed while the summary keeps the true value;
+  - a deck without speaker notes;
+  - a deck with a 6 pt table cell.
 
 ## Clean install and optional extras
 

@@ -71,16 +71,24 @@ def check_pptx(content: bytes, report: Report) -> dict:
                     }
                 )
             frames = [shape.text_frame] if shape.has_text_frame else []
+            if shape.has_table:
+                frames += [cell.text_frame for row in shape.table.rows for cell in row.cells]
             for frame in frames:
                 sizes += [r.font.size.pt for p in frame.paragraphs for r in p.runs if r.font.size]
     assert tables == table_rows(report), "PowerPoint table cells differ from report.json"
     assert charts and all(c["embedded_data"] for c in charts), "A chart is not native"
+    notes = [
+        slide.has_notes_slide and bool(slide.notes_slide.notes_text_frame.text.strip())
+        for slide in prs.slides
+    ]
+    assert all(notes), "A slide has no speaker notes"
+    assert sizes and min(sizes) >= 12, f"Text below 12 pt: {min(sizes)}"
     return {
         "slides": len(prs.slides),
         "table_rows": len(tables),
         "native_charts": charts,
         "minimum_font_pt": min(sizes),
-        "speaker_notes": sum(1 for s in prs.slides if s.has_notes_slide),
+        "speaker_notes": sum(notes),
     }
 
 
@@ -106,9 +114,30 @@ def check_docx(content: bytes, report: Report) -> dict:
     }
 
 
+def words(cell: str | None) -> str:
+    return " ".join((cell or "").split())
+
+
+def tight(cell: str | None) -> str:
+    """A cell whose token wrapped mid-word (an ID or a period range)."""
+    return "".join((cell or "").split())
+
+
+def pdf_rows(pdf) -> list[list[str | None]]:
+    """KPI table rows; the table is ruled horizontally, so read rows between the lines."""
+    rows = []
+    for page in pdf.pages:
+        for table in page.extract_tables(
+            {"vertical_strategy": "text", "horizontal_strategy": "lines"}
+        ):
+            rows += [row for row in table if any(cell for cell in row)]
+    return rows
+
+
 def check_pdf(content: bytes, report: Report) -> dict:
     import pdfplumber
 
+    columns = next(s.table.columns for s in report.sections if s.table is not None)
     with pdfplumber.open(io.BytesIO(content)) as pdf:
         pages = len(pdf.pages)
         text = flat(" ".join(page.extract_text() or "" for page in pdf.pages))
@@ -118,14 +147,22 @@ def check_pdf(content: bytes, report: Report) -> dict:
             for link in (page.hyperlinks or [])
             if link.get("uri")
         ]
-    # Table cells wrap, and text extraction interleaves the wrapped words with the
-    # neighbouring cells, so match each value's signed number rather than its unit words.
-    missing = [e.display for e in report.evidence if e.display and e.display.split()[0] not in text]
-    assert not missing, f"PDF text lacks values: {missing}"
+        rows = [row for row in pdf_rows(pdf) if words(row[0]) != columns[0]]
+    expected = table_rows(report)
+    assert len(rows) == len(expected), f"PDF table has {len(rows)} rows, not {len(expected)}"
+    # Each value is checked in its own row, tied to its evidence ID, label and period:
+    # a page-wide search would pass a wrong cell whose value appears elsewhere.
+    for found, (label, period, value, status, ident) in zip(rows, expected, strict=True):
+        cells = (list(found) + [None] * 5)[:5]
+        assert tight(cells[4]).endswith(ident), f"PDF row for {ident} is out of place"
+        assert words(cells[0]) == label, f"PDF label differs for {ident}"
+        assert tight(cells[1]) == tight(period), f"PDF period differs for {ident}"
+        assert words(cells[2]) == value, f"PDF value differs for {ident}: {words(cells[2])}"
+        assert words(cells[3]).startswith(status), f"PDF status differs for {ident}"
     # Recorded, not asserted: the PDF renderer (#94) does not print the report ID.
     return {
         "pages": pages,
-        "searchable_values": True,
+        "table_rows": len(rows),
         "report_id_shown": report.report_id in text,
         "links": len(links),
     }
