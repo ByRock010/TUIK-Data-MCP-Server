@@ -26,6 +26,14 @@ def test_sector_presets_pin_the_same_evidence_in_both_languages(sector):
     assert all(e.snapshot_id.startswith("sha256:") for e in tr.evidence)
 
 
+def test_local_policy_values_name_their_province_in_both_languages():
+    # Shared on its own, a workbook row or chart line must still say it is the province.
+    for language, word in (("tr", "Ankara ili"), ("en", "Ankara province")):
+        spec = sector_spec("local_policy", language, "publication")
+        assert word in spec.title
+        assert spec.evidence and all(word in item.label for item in spec.evidence)
+
+
 def png(size):
     output = BytesIO()
     Image.new("RGBA", size, "#37527A").save(output, format="PNG")
@@ -65,9 +73,24 @@ async def test_report_xlsx_reads_the_same_report_with_editable_values(tmp_path):
     brief, sheet, sources = workbook.worksheets
     assert brief["A3"].value == "Research & Trade" and len(brief._images) == 1
     assert sheet["A1"].fill.fgColor.rgb.endswith("37527A")
-    assert sheet["E2"].value == 0.08 and sheet["F2"].value == canonical.evidence[0].value
-    assert sheet["E3"].value == -0.6 and "pp" in sheet["E3"].number_format
+    assert sheet["H2"].value == 0.08 and sheet["I2"].value == canonical.evidence[0].value
+    assert sheet["H3"].value == -0.6 and "pp" in sheet["H3"].number_format
     assert sources["C2"].value == canonical.evidence[0].source.snapshot_id
+
+    # Every value keeps the periods that define it, as report.json records them.
+    header = [cell.value for cell in sheet[1]]
+    assert header[1:5] == ["Period", "Reference period", "Calculation window", "Tied periods"]
+    rows = {
+        row[header.index("Evidence ID")]: row
+        for row in sheet.iter_rows(min_row=2, values_only=True)
+    }
+    by_key = {item.key: item for item in canonical.evidence}
+    gap, peak = by_key["gap"], by_key["peak"]
+    assert rows[gap.id][1:5] == ("2026-03", "2025-03", None, None)
+    assert peak.period is None and peak.periods == ["2025-01"]
+    assert rows[peak.id][1:5] == ("2025-01", None, "2025-01–2026-03", "2025-01")
+    trend = [row for row in rows.values() if row[0] == by_key["trend"].label and row[1]]
+    assert trend and all(row[3] == "2025-01–2026-03" and row[2] is None for row in trend)
 
 
 async def test_all_sector_formats_are_saved_in_one_manifest(tmp_path):

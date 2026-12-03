@@ -36,7 +36,11 @@ JSON bytes and use the same source and snapshot IDs.
 The workbook includes a briefing, typed evidence cells, exact decimal text, and
 a source sheet. Percentages are numeric percentage cells. Percentage points
 retain their raw magnitude and carry a points format. Missing values remain
-blank with their published status. The presentation contains native charts and
+blank with their published status. Each evidence row keeps the periods that
+define it: a change's reference period, an extremum's calculation window and
+every tied result period, and a chart point's series window. Local-policy
+labels name Ankara province (`Ankara ili`) in both languages, so a row or chart
+line shared on its own still states its geography. The presentation contains native charts and
 tables. In the PDF, source citations are clickable and chart values stay tied
 to their published units.
 

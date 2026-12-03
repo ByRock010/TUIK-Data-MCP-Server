@@ -25,7 +25,10 @@ EXAMPLES = {r.id: dict(r.example) for r in RECIPES if r.id in PINS}
 TITLES = {
     "finance": ("Fiyatlar ve işgücü", "Prices and labour"),
     "manufacturing": ("İmalat ve dış ticaret", "Manufacturing and trade"),
-    "local_policy": ("Ankara nüfusu ve yaş bağımlılığı", "Ankara population and age dependency"),
+    "local_policy": (
+        "Ankara ili nüfusu ve yaş bağımlılığı",
+        "Ankara province population and age dependency",
+    ),
 }
 SCOPE = {
     "finance": (
@@ -169,8 +172,8 @@ def sector_spec(sector: Sector, language: Language, preset: ThemePreset) -> Repo
                 "population",
                 POPULATION,
                 {},
-                "Ankara erkek nüfusu",
-                "Ankara male population",
+                "Ankara ili erkek nüfusu",
+                "Ankara province male population",
                 kind="observation",
                 period="2025",
                 decimals=0,
@@ -179,8 +182,8 @@ def sector_spec(sector: Sector, language: Language, preset: ThemePreset) -> Repo
                 "dependency",
                 DEPENDENCY,
                 dependency,
-                "Ankara yaş bağımlılık oranı",
-                "Ankara age dependency ratio",
+                "Ankara ili yaş bağımlılık oranı",
+                "Ankara province age dependency ratio",
                 kind="observation",
                 period="2025",
             ),
@@ -189,8 +192,8 @@ def sector_spec(sector: Sector, language: Language, preset: ThemePreset) -> Repo
             "trend",
             DEPENDENCY,
             dependency,
-            "Ankara yaş bağımlılık oranı",
-            "Ankara age dependency ratio",
+            "Ankara ili yaş bağımlılık oranı",
+            "Ankara province age dependency ratio",
             kind="series",
             period_from="2021",
             period_to="2025",

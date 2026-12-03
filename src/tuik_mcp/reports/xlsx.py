@@ -19,6 +19,9 @@ LABEL = {
         (
             "Gösterge",
             "Dönem",
+            "Referans dönem",
+            "Hesaplama aralığı",
+            "Eşit dönemler",
             "Sıklık",
             "Birim",
             "Değer",
@@ -38,6 +41,9 @@ LABEL = {
         (
             "Indicator",
             "Period",
+            "Reference period",
+            "Calculation window",
+            "Tied periods",
             "Frequency",
             "Unit",
             "Value",
@@ -53,21 +59,50 @@ LABEL = {
         ("Resource ID", "Official source", "Snapshot", "Released", "Retrieved", "Recipe"),
     ),
 }
-EVIDENCE_WIDTHS = (45, 14, 12, 25, 17, 17, 15, 14, 18, 18, 36, 44, 55)
+EVIDENCE_WIDTHS = (45, 14, 16, 20, 24, 12, 25, 17, 17, 15, 14, 18, 18, 36, 44, 55)
+# Columns of the editable value and its exact text in the Evidence sheet (1-based).
+VALUE_COLUMN = 8
 SOURCE_WIDTHS = (45, 65, 76, 16, 26, 36)
 
 
+def window(evidence) -> str | None:
+    if evidence.period_from and evidence.period_to:
+        return f"{evidence.period_from}–{evidence.period_to}"
+    return None
+
+
 def evidence_rows(report: Report):
+    """One row per value, with the periods that define it.
+
+    A change keeps its reference period, an extremum its search window and every
+    tied result period, and a series point the window it was drawn from.
+    """
     for evidence in report.evidence:
+        span = window(evidence)
         if evidence.kind == "series":
-            selected = ((p.period, p.value, p.status, p.id) for p in evidence.points)
+            selected = ((p.period, None, None, p.value, p.status, p.id) for p in evidence.points)
         else:
-            selected = [(evidence.period, evidence.value, evidence.status, evidence.id)]
-        for period, value, status, ident in selected:
+            ties = " ".join(evidence.periods) or None
+            # An extremum has no single target period; its first tied period is the result.
+            period = evidence.period or (evidence.periods[0] if evidence.periods else None)
+            selected = [
+                (
+                    period,
+                    evidence.reference_period,
+                    ties,
+                    evidence.value,
+                    evidence.status,
+                    evidence.id,
+                )
+            ]
+        for period, reference, ties, value, status, ident in selected:
             yield (
                 (
                     evidence.label,
                     period,
+                    reference,
+                    span,
+                    ties,
                     evidence.frequency,
                     evidence.unit_label or evidence.unit.kind,
                     excel_number(Decimal(value), evidence.unit.kind) if value is not None else None,
@@ -152,7 +187,7 @@ def render_xlsx(document: bytes) -> bytes:
         (values for values, _ in rows),
     )
     for row, (_, unit) in enumerate(rows, 2):
-        evidence.cell(row, 5).number_format = value_format(unit)
+        evidence.cell(row, VALUE_COLUMN).number_format = value_format(unit)
 
     sources = workbook.create_sheet(names[2])
     records = {
@@ -194,13 +229,16 @@ def verify_xlsx(content, names, rows, source_rows):
         if len(saved) != len(rows):
             raise ValueError("Workbook evidence rows differ from report.json")
         for row, (expected, _) in zip(saved, rows, strict=True):
-            # XLSX numeric cells have limited binary precision. The exact text stays in column F.
-            if row[:4] != expected[:4] or row[5:] != expected[5:]:
+            # XLSX numeric cells have limited binary precision. The exact text follows them.
+            value = VALUE_COLUMN - 1
+            if row[:value] != expected[:value] or row[value + 1 :] != expected[value + 1 :]:
                 raise ValueError("Workbook evidence differs from report.json")
-            if expected[4] is None:
-                if row[4] is not None:
+            if expected[value] is None:
+                if row[value] is not None:
                     raise ValueError("Workbook turned missing evidence into a number")
-            elif row[4] is None or format(row[4], ".15g") != format(expected[4], ".15g"):
+            elif row[value] is None or format(row[value], ".15g") != format(
+                expected[value], ".15g"
+            ):
                 raise ValueError("Workbook changed an evidence value")
         if list(workbook[names[2]].iter_rows(min_row=2, values_only=True)) != source_rows:
             raise ValueError("Workbook sources differ from report.json")
