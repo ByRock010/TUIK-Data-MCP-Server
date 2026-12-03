@@ -153,6 +153,8 @@ All notable changes to this project are documented here. The format follows
 
 - Document the office handoff pilot, including a reproducible Google Sheets
   import and in-place update and the Google Slides chart conversion loss (#108).
+- Preserve occupied cells in the Sheets handoff, including blank-looking
+  formulas, and skip the remote write when the marker already matches (#108).
 
 - Dataset-filtered searches (`search_tuik(kind="dataset")`, `search_tuik_datasets`)
   use hybrid ranking when the index has vectors (#80, ADR 0005 decision 10). On a
@@ -185,6 +187,8 @@ All notable changes to this project are documented here. The format follows
 
 - Stop abandoned hosted HTTP calls and retain parse admission until in-flight
   worker threads finish. Add a four-caller capacity replay (#103).
+- Pause hosted fetches to a failing TÜİK host with a paced recovery probe
+  and retain normal cache expiry during outages (#103).
 
 - Weekly live contracts accept bulletin dataflow links without the optional
   databrowser `categories/` path, which TÜİK stopped sending in November 2026.
