@@ -40,7 +40,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        profile: [core, viz]
+        profile: [core, viz, reports]
         format: [wheel]
         include:
           - os: ubuntu-latest
@@ -64,7 +64,11 @@ jobs:
           import glob, os, subprocess, sys
           pattern = "package-dist/*.whl" if os.environ["PACKAGE_FORMAT"] == "wheel" else "package-dist/*.tar.gz"
           (package,) = glob.glob(pattern)
-          extra = "[viz]" if os.environ["PROFILE"] == "viz" else ""
+          extra = {
+              "core": "",
+              "viz": "[viz]",
+              "reports": "[viz,pdf-out,pptx-out,docx-out]",
+          }[os.environ["PROFILE"]]
           subprocess.run([sys.executable, "-m", "pip", "install", package + extra], check=True)
           subprocess.run([sys.executable, "-m", "pip", "check"], check=True)
       - name: Read-only diagnostics

@@ -8,6 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Offline release-slice file acceptance (#100): `docs/verification/issue-100/artifacts.py`
+  builds a recorded-fixture briefing in Turkish and English with every report
+  renderer and checks each saved file with an independent reader. The
+  installed-package check gains a `reports` profile and verifies that a missing
+  renderer extra fails only its own format; the package workflow runs it on
+  Ubuntu, macOS and Windows.
+
 - `build_tuik_report` with `docx: true` and the optional `docx-out` extra adds
   an editable Word brief to the report bundle (#95). It has real heading
   styles, editable paragraphs and tables with repeating header rows, numbered
