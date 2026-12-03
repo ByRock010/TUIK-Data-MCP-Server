@@ -113,7 +113,8 @@ def evidence_rows(report: Report):
                     evidence.adjustment.calendar,
                     ident,
                     evidence.source.resource_id,
-                    " ".join(evidence.inputs) if evidence.derived else None,
+                    # A cell holding "" reads back as blank, so no inputs is None too.
+                    (" ".join(evidence.inputs) or None) if evidence.derived else None,
                 ),
                 evidence.unit.kind,
             )

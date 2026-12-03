@@ -7,7 +7,7 @@ from openpyxl import load_workbook
 from PIL import Image
 from pydantic import ValidationError
 from test_observations import labour_catalog
-from test_reports import DATA, read, report_spec, summary
+from test_reports import DATA, calculation, observation, read, report_spec, summary
 
 from tuik_mcp.models.report import Report, ReportTheme
 from tuik_mcp.reports.sectors import Sector, sector_spec
@@ -91,6 +91,34 @@ async def test_report_xlsx_reads_the_same_report_with_editable_values(tmp_path):
     assert rows[peak.id][1:5] == ("2025-01", None, "2025-01–2026-03", "2025-01")
     trend = [row for row in rows.values() if row[0] == by_key["trend"].label and row[1]]
     assert trend and all(row[3] == "2025-01–2026-03" and row[2] is None for row in trend)
+
+
+async def test_a_missing_calculation_exports_as_blank_cells(tmp_path):
+    # An extremum over months with no observations is missing and has no inputs.
+    empty = calculation(
+        "empty", "extrema", extremum="max", period_from="2026-04", period_to="2026-05"
+    )
+    spec = report_spec(
+        summary({"evidence": ["rate"]}),
+        evidence=[observation("rate", "2026-03"), empty],
+        language="en",
+    )
+    http, catalog = labour_catalog(DATA, artifact_dir=str(tmp_path))
+    try:
+        payload = await respond(catalog.report(spec, xlsx=True))
+    finally:
+        await http.close()
+    assert payload["status"] == "ok", payload
+    canonical = Report.model_validate_json(read(payload, "report.json", tmp_path))
+    missing = next(item for item in canonical.evidence if item.key == "empty")
+    assert missing.status == "missing" and missing.inputs == [] and missing.value is None
+    sheet = load_workbook(BytesIO(read(payload, "report.xlsx", tmp_path))).worksheets[1]
+    header = [cell.value for cell in sheet[1]]
+    status = header.index("Status")
+    (row,) = [r for r in sheet.iter_rows(min_row=2, values_only=True) if r[status] == "missing"]
+    assert row[header.index("Calculation window")] == "2026-04–2026-05"
+    for column in ("Value", "Exact value", "Input IDs"):
+        assert row[header.index(column)] is None
 
 
 async def test_all_sector_formats_are_saved_in_one_manifest(tmp_path):
