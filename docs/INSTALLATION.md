@@ -30,7 +30,7 @@ macOS/Linux:
 
 ```sh
 python3 -m venv ~/.venvs/tuik
-~/.venvs/tuik/bin/python -m pip install '/absolute/path/tuik_mcp-0.3.0-py3-none-any.whl'
+~/.venvs/tuik/bin/python -m pip install '/absolute/path/tuik_mcp-0.4.0-py3-none-any.whl'
 ~/.venvs/tuik/bin/tuik-mcp-doctor
 ```
 
@@ -38,23 +38,24 @@ Windows PowerShell:
 
 ```powershell
 py -3.12 -m venv "$env:LOCALAPPDATA\tuik-mcp\venv"
-& "$env:LOCALAPPDATA\tuik-mcp\venv\Scripts\python.exe" -m pip install 'C:\Downloads\tuik_mcp-0.3.0-py3-none-any.whl'
+& "$env:LOCALAPPDATA\tuik-mcp\venv\Scripts\python.exe" -m pip install 'C:\Downloads\tuik_mcp-0.4.0-py3-none-any.whl'
 & "$env:LOCALAPPDATA\tuik-mcp\venv\Scripts\tuik-mcp-doctor.exe"
 ```
 
 With uv already installed, the same wheel can be isolated in a tool environment:
 
 ```sh
-uv tool install '/absolute/path/tuik_mcp-0.3.0-py3-none-any.whl'
+uv tool install '/absolute/path/tuik_mcp-0.4.0-py3-none-any.whl'
 tuik-mcp-doctor
 ```
 
 ## Optional capabilities
 
-Append `[viz]`, `[search]` or `[semantic]` to the **wheel path** during install:
+Append extras such as `[viz]`, `[search]`, `[semantic]`, `[pdf-out]`, `[pptx-out]`
+or `[docx-out]` to the **wheel path** during install:
 
 ```sh
-python -m pip install '/absolute/path/tuik_mcp-0.3.0-py3-none-any.whl[viz]'
+python -m pip install '/absolute/path/tuik_mcp-0.4.0-py3-none-any.whl[viz]'
 ```
 
 - Core: search/resolve/inspect/query CSV and Excel, PDF reading and classifications.
@@ -67,10 +68,17 @@ python -m pip install '/absolute/path/tuik_mcp-0.3.0-py3-none-any.whl[viz]'
   `tuik-mcp-index --embeddings` operation. Ordinary searches use local-only model
   loading and fall back to lexical ranking if the runtime/model is unavailable.
 
-PPTX/XLSX/PDF **authoring**, persistent artifact retrieval and a hosted endpoint
-are planned in #84/#88; no `report` installation extra exists yet. The current
-chart is returned as MCP image content and a structured summary; public source
-downloads use the official `download_links`. A server file path is not a download.
+- `pdf-out`, `pptx-out`, `docx-out`: report renderers for
+  `build_tuik_report(pdf=true | pptx=true | docx=true)`. The Excel workbook
+  (`xlsx=true`) needs no extra. Without an extra, only that request fails
+  (`pdf_unavailable`, `pptx_unavailable`, `docx_unavailable`), and every other
+  call is unchanged.
+- `hosted`: the local authenticated HTTP pilot (see [hosted MCP](HOSTED_MCP.md)).
+
+Saved charts, workbooks and reports are immutable artifacts read with MCP
+`resources/read` or exported with `tuik-mcp-artifacts`; see
+[report artifacts](ARTIFACTS.md). Public source downloads use the official
+`download_links`. A server file path is not a download.
 
 ## Doctor: no automatic repairs
 

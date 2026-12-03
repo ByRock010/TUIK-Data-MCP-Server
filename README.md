@@ -5,11 +5,13 @@ Kurumu (TÜİK) statistical resources. It searches the current data portal, retr
 bulletin and dataset metadata, returns bounded rows from public CSV and Excel exports, and
 verifies official table downloads. Runtime results always come from TÜİK.
 
-Version 0.3.0 prepares nine tools with optional Turkish OpenSearch discovery,
-filters, highlights and facets, alongside Excel/PDF reading, bounded table queries
-and optional PNG charts. See the [release notes](docs/releases/v0.3.0.md) for scope
-and upgrade details, and the [release checklist](docs/RELEASE_0.3.0.md) for candidate
-verification and pending reviewed promotion/publication.
+Version 0.4.0 prepares fifteen tools. On top of discovery, Excel/PDF reading,
+bounded queries and charts, it adds reviewed observations, auditable
+calculations, evidence-bound reports with Excel, PowerPoint, Word and PDF
+outputs, saved-report refresh and an audited DataBrowser pilot. See the
+[release notes](docs/releases/v0.4.0.md) for scope and upgrade details, and the
+[release checklist](docs/RELEASE_0.4.0.md) for candidate verification and the
+pending reviewed promotion and publication.
 
 ## Implemented tools
 
