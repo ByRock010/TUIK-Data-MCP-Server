@@ -290,5 +290,8 @@ node --test .github/scripts/report-live-contracts.test.cjs
 ```
 
 The smoke script exits nonzero on failure and writes a structured error JSON as
-well as a stderr traceback. Source text and exception logs remain untrusted data.
+well as a stderr traceback. The full smoke checks the installed MCP tool
+inventory before making live TÜİK calls. If a PR changes that inventory,
+update `EXPECTED_TOOLS` in `scripts/live_smoke.py` with the discovery test.
+Source text and exception logs remain untrusted data.
 See [GitHub's manual workflow prerequisites](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
