@@ -14,7 +14,8 @@ separate steps.
 | Clean wheel install | Passed | Core and `viz` profiles on Python 3.12: version 0.4.0, 15 tools, packaged assets ([record](verification/v0.4.0-candidate-2026-12-03.md)) |
 | Optional renderers | Passed | `viz,pdf-out,pptx-out,docx-out` wheel install on Python 3.13 imports all report renderers |
 | Doctor | Passed | `tuik-mcp-doctor --json` on the clean core install reports `ok: true` |
-| Live TÜİK contracts | **Pending** | The preparation environment cannot reach TÜİK. Run the steps below before promotion |
+| Live TÜİK contracts | Passed (review) | In the #150 review, the installed 0.4.0 wheel exposed 15 tools and all 10 live TÜİK tests passed; the preparation environment itself cannot reach TÜİK |
+| Full live MCP smoke | **Pending** | Run the smoke below before promotion |
 | Release preparation | This PR | `chore/prepare-0.4.0` into `develop`; review and CI required |
 | Publication | Pending | Reviewed `develop` → `master` merge commit, annotated tag, release and #37 recovery |
 
@@ -25,11 +26,14 @@ From a machine that reaches TÜİK, on this preparation commit:
 ```bash
 python -m pip install -e '.[dev,viz,pdf-out,pptx-out,docx-out]'
 python -m pytest -m live -q
-python scripts/live_smoke.py --output /tmp/v0.4.0-live-smoke.json
+TUIK_MIN_INTERVAL_SECONDS=2 python scripts/live_smoke.py --output /tmp/v0.4.0-live-smoke.json
 ```
 
 The smoke must report the 15 tools of `EXPECTED_TOOLS` (#148) and finish every
-search probe. Keep the default two-second request and six-second download pacing.
+search probe. The package defaults are 0.5 seconds between requests and 6
+seconds between downloads; the smoke above sets a 2-second request interval
+explicitly, as the earlier release smokes did, and keeps the 6-second download
+interval.
 Record the commands, versions and outcome in `docs/VERIFICATION.md`. If the
 weekly live contracts flag an upstream change, fix it in a topic PR first.
 

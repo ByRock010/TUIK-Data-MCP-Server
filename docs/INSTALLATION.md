@@ -69,10 +69,10 @@ python -m pip install '/absolute/path/tuik_mcp-0.4.0-py3-none-any.whl[viz]'
   loading and fall back to lexical ranking if the runtime/model is unavailable.
 
 - `pdf-out`, `pptx-out`, `docx-out`: report renderers for
-  `build_tuik_report(pdf=true | pptx=true | docx=true)`. The Excel workbook
-  (`xlsx=true`) needs no extra. Without an extra, only that request fails
-  (`pdf_unavailable`, `pptx_unavailable`, `docx_unavailable`), and every other
-  call is unchanged.
+  `build_tuik_report(pdf=true | pptx=true | docx=true)`. Without an extra, only
+  that request fails (`pdf_unavailable`, `pptx_unavailable`,
+  `docx_unavailable`), and every other call is unchanged.
+- Excel workbooks come from `export_tuik_workbook`, which needs no extra.
 - `hosted`: the local authenticated HTTP pilot (see [hosted MCP](HOSTED_MCP.md)).
 
 Saved charts, workbooks and reports are immutable artifacts read with MCP

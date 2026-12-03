@@ -7,8 +7,9 @@ verifies official table downloads. Runtime results always come from TÜİK.
 
 Version 0.4.0 prepares fifteen tools. On top of discovery, Excel/PDF reading,
 bounded queries and charts, it adds reviewed observations, auditable
-calculations, evidence-bound reports with Excel, PowerPoint, Word and PDF
-outputs, saved-report refresh and an audited DataBrowser pilot. See the
+calculations, snapshot-pinned Excel workbook export, evidence-bound reports
+with PowerPoint, Word and PDF outputs, saved-report refresh and an audited
+DataBrowser pilot. See the
 [release notes](docs/releases/v0.4.0.md) for scope and upgrade details, and the
 [release checklist](docs/RELEASE_0.4.0.md) for candidate verification and the
 pending reviewed promotion and publication.
