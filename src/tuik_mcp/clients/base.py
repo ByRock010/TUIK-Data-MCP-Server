@@ -30,6 +30,9 @@ class HttpClient:
     async def close(self) -> None:
         await self._client.aclose()
 
+    def _stream(self, method: str, url: str, **kwargs):
+        return self._client.stream(method, url, **kwargs)
+
     async def _pace(self) -> None:
         async with self._lock:
             await asyncio.sleep(max(0, self._next_request - time.monotonic()))
@@ -57,7 +60,7 @@ class HttpClient:
             try:
                 for redirect in range(4):
                     await self._pace()
-                    async with self._client.stream(method, current_url, **kwargs) as response:
+                    async with self._stream(method, current_url, **kwargs) as response:
                         if response.status_code in (301, 302, 303, 307, 308):
                             target = urljoin(
                                 str(response.url), response.headers.get("location", "")

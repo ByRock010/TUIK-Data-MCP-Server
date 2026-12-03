@@ -75,6 +75,13 @@ Use the local CA for these isolated requests. [Caddy local TLS](https://caddyser
   caches. The host uses the existing literal/portal search paths. Hosted table
   reads use the bounded cursor path by default. PDF extraction stays on
   stdio until hosted PDF expansion can be bounded.
+- Three consecutive transport failures, HTTP 429s or 5xx responses pause
+  outbound requests to that source host for 30 seconds across all callers.
+  During that window a request that needs a new fetch returns
+  `upstream_circuit_open`. Existing unexpired hits retain their original
+  retrieval timestamps and normal TTLs. Afterwards one paced request probes
+  the host. A healthy response resumes fetches and a failed probe starts
+  another cooldown. Other source hosts and local health checks remain available.
 - Saved charts return artifact resource links. The worker reads the PNG over
   authenticated `resources/read` and preserves its MIME type. It keeps the
   source URLs, hash, selection and retrieval time in the manifest. The pilot
@@ -123,10 +130,9 @@ python -m pytest -q tests/test_hosted_mcp.py
 
 [#103](https://github.com/ByRock010/TUIK-Data-MCP-Server/issues/103)
 remains open for the institutional issuer and roster, interactive Claude Code
-and VS Code verification, measured capacity and disconnect behavior, and the
-deployment gates in the ADR. Operating-quota durability across process
-restarts, source outage circuit breaking and production ingress alerting are
-also outside this local slice.
+and VS Code verification and the remaining deployment gates in the ADR.
+Operating-quota durability across process restarts and production ingress
+alerting are outside this local slice.
 
 ### Capacity and cancellation replay
 
