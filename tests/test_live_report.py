@@ -5,6 +5,7 @@ import sys
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -65,6 +66,48 @@ def test_original_stdout_usage_still_works(smoke, monkeypatch, capsys):
     monkeypatch.setattr(smoke, "run", run)
     assert smoke.main([]) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "change, detail",
+    [
+        ("missing", "Missing tools ['refresh_tuik_report']"),
+        ("unexpected", "Unexpected tools ['future_tool']"),
+        ("duplicate", "Duplicate entries 1"),
+    ],
+)
+def test_smoke_cli_fails_on_tool_inventory_drift(smoke, monkeypatch, tmp_path, change, detail):
+    names = sorted(smoke.EXPECTED_TOOLS)
+    if change == "missing":
+        names.remove("refresh_tuik_report")
+    elif change == "unexpected":
+        names.append("future_tool")
+    else:
+        names.append("refresh_tuik_report")
+
+    class Session:
+        async def initialize(self):
+            pass
+
+        async def list_tools(self):
+            return SimpleNamespace(tools=[SimpleNamespace(name=name) for name in names])
+
+    @asynccontextmanager
+    async def fake_stdio(_params):
+        yield None, None
+
+    @asynccontextmanager
+    async def fake_session(_read, _write):
+        yield Session()
+
+    monkeypatch.delenv("TUIK_OPENSEARCH_URL", raising=False)
+    monkeypatch.setattr(smoke, "stdio_client", fake_stdio)
+    monkeypatch.setattr(smoke, "ClientSession", fake_session)
+    output = tmp_path / "live-report.json"
+    assert smoke.main(["--output", str(output)]) == 1
+    report = json.loads(output.read_text())
+    assert report["status"] == "error"
+    assert report["error_type"] == "AssertionError" and detail in report["message"]
 
 
 async def test_bulletin_csv_smoke_follows_explicit_dataflow_choice(smoke):

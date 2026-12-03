@@ -93,6 +93,9 @@ national totals as reference rows. Output outside the audited level, period or
 measure is explicitly unsupported. Record the selected source and any revisions
 before comparing across years or combining population denominators with counts.
 
+The [local comparison pilot](../REGIONAL_TABLE.md) implements the audited 2024
+and 2025 ADNKS workbook profile and includes the code crosswalk with its results.
+
 ## Boundary and reuse contract
 
 The tested province file contains 81 `MultiPolygon` features, 10,157 positions
