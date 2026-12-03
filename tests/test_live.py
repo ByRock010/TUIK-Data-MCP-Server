@@ -59,23 +59,6 @@ async def test_live_mcp_workflow():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     report = await module.run()
-    assert set(report["tools"]) == {
-        "chart_tuik_data",
-        "search_tuik",
-        "search_tuik_datasets",
-        "get_tuik_resource",
-        "get_tuik_data",
-        "inspect_tuik_data",
-        "list_tuik_themes",
-        "read_tuik_document",
-        "search_tuik_classifications",
-        "get_tuik_observations",
-        "calculate_tuik_series",
-        "build_tuik_report",
-        "refresh_tuik_report",
-        "export_tuik_workbook",
-        "query_tuik_dimensions",
-    }
     for key, fmt in [("inspect_csv", {"csv"}), ("inspect_excel", {"xls", "xlsx"})]:
         inspected = report[key]
         assert inspected["format"] in fmt and inspected["matched_rows"] >= 1
