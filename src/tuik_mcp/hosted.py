@@ -23,7 +23,7 @@ from starlette.responses import JSONResponse
 from tuik_mcp import server
 from tuik_mcp.artifacts import ArtifactError, ArtifactStore
 from tuik_mcp.cache import MemoryTTLCache
-from tuik_mcp.clients.base import HttpClient
+from tuik_mcp.clients.hosted import HostedHttpClient
 from tuik_mcp.clients.tuik_portal import TuikPortal
 from tuik_mcp.config import Settings
 from tuik_mcp.hosted_auth import (
@@ -364,7 +364,7 @@ def create_hosted_app(
     issuer_http = httpx.AsyncClient(
         transport=issuer_transport, timeout=5, trust_env=False, follow_redirects=False
     )
-    upstream = HttpClient(settings, upstream_transport)
+    upstream = HostedHttpClient(settings, upstream_transport)
     files = FileStore(TuikPortal(upstream), cache_profiles=False)
     cache = MemoryTTLCache()
     dataset_lock = asyncio.Lock()

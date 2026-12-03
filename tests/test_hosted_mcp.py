@@ -60,7 +60,13 @@ def headers(token):
 
 @asynccontextmanager
 async def app_client(
-    tmp_path, *, blocking_upstream=None, blocking_issuer=None, source_starts=None, **overrides
+    tmp_path,
+    *,
+    blocking_upstream=None,
+    blocking_issuer=None,
+    source_starts=None,
+    source_response=None,
+    **overrides,
 ):
     introspections = []
     upstream = []
@@ -104,6 +110,10 @@ async def app_client(
         upstream.append(request.url.path)
         if source_starts is not None:
             source_starts.append((request.url.path, time.monotonic()))
+        if source_response is not None:
+            response = source_response(request)
+            if response is not None:
+                return response
         if request.url.path == "/api/tr/dataflows":
             if blocking_upstream:
                 await blocking_upstream()
@@ -201,6 +211,31 @@ async def session(transport, subject):
         await client.initialize()
         assert session_id() is None
         yield client
+
+
+async def test_source_cooldown_is_shared_and_preserves_cached_metadata(tmp_path):
+    path = "/api/tr/press/57987"
+
+    def source(request):
+        if request.url.path == path:
+            return httpx.Response(503)
+        return None
+
+    async with (
+        app_client(tmp_path, source_response=source) as (transport, _, upstream),
+        session(transport, "alice") as alice,
+        session(transport, "bob") as bob,
+    ):
+        cached = await alice.call_tool("get_tuik_resource", {"resource_id": FLOW})
+        assert cached.structuredContent["id"] == FLOW
+        cold = {"resource_id": "press:57987"}
+        failure = await alice.call_tool("get_tuik_resource", cold)
+        assert failure.structuredContent["code"] == "upstream_unavailable"
+        blocked = await bob.call_tool("get_tuik_resource", cold)
+        assert blocked.structuredContent["code"] == "upstream_circuit_open"
+        reused = await bob.call_tool("get_tuik_resource", {"resource_id": FLOW})
+        assert reused.structuredContent == cached.structuredContent
+        assert upstream == ["/api/tr/dataflows"] + [path] * 3
 
 
 async def test_two_identities_share_source_and_keep_owned_data_across_restart(tmp_path):
