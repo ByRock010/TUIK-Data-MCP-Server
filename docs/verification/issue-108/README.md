@@ -55,7 +55,19 @@ The chart remained native. The Turkish strings, source locator, source digest
 and the original artifact's manifest URI survived.
 
 To test update isolation, put a synthetic user note in `Analysis!D5`. Read
-`Analysis!A5:B5` immediately before planning the update. Give
+`Analysis!A5` and `Analysis!B5` immediately before planning the update. Use
+`spreadsheets.get` with the query parameters below. Grid data distinguishes a
+blank cell from a formula that displays an empty string. The planner also
+checks the returned file, sheet and both cells' coordinates.
+[Sheets grid reads](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/get) ·
+[Cell values](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/cells)
+
+```text
+ranges=Analysis!A5&ranges=Analysis!B5
+fields=spreadsheetId,sheets(properties(sheetId,title),data(startRow,startColumn,rowData(values(userEnteredValue,effectiveValue))))
+```
+
+Give
 [plan_update.py](plan_update.py) a JSON document with these fields.
 
 | Field | Value |
@@ -64,21 +76,21 @@ To test update isolation, put a synthetic user note in `Analysis!D5`. Read
 | `owned_matches` | Drive `results` array returned by the owner-filtered exact-title lookup. |
 | `metadata` | Sheets metadata including `spreadsheetId`, tab titles and tab IDs. |
 | `sources` | Readback rows from `Sources and Methods!A1:B22`. |
-| `current` | Readback rows from `Analysis!A5:B5`, or an empty list when blank. |
+| `current` | The grid response above, with two anchored ranges even when the cells are blank. |
 
 ```sh
 python docs/verification/issue-108/plan_update.py /tmp/owner-and-sheet-readback.json
 ```
 
-The script emits a Sheets `batchUpdate` request that sets only
-`Analysis!A5:B5` on the bound ID. Apply it through the connected host. Read
-back `A5:D5`, chart metadata and owner-filtered results. Repeat with fresh
-preflight reads. The recorded two writes returned the same remote ID. The
-rows and chart ID matched after retry, the user note in D5 was retained, and
-one owner-filtered workbook remained. A range already containing an
-unrelated edit is refused by the plan. Sheets offers atomic write batches,
-but this read-check-write precondition is for one pilot operator. A live
-coeditor can race changes inside the managed range.
+The script plans a Sheets `batchUpdate` that sets only `Analysis!A5:B5` on
+the bound ID. Send it through the connected host when `requests` has entries.
+Read back `A5:D5`, chart metadata and owner-filtered results. A fresh read of
+the recorded marker yields an empty request list. Formulas and other existing
+cell values cause the plan to refuse the write. The November pilot's two
+writes returned the same remote ID and preserved the chart and the user note
+in D5. The grid preflight and no-op retry are covered by local fixture tests.
+Sheets offers atomic write batches. This preflight is for one pilot operator
+because a live coeditor can change the managed range between read and write.
 
 Import PPTX to native Slides in the same private folder for comparison.
 Check the page element types and read the source slide, chart caption and

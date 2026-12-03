@@ -153,6 +153,8 @@ All notable changes to this project are documented here. The format follows
 
 - Document the office handoff pilot, including a reproducible Google Sheets
   import and in-place update and the Google Slides chart conversion loss (#108).
+- Preserve occupied cells in the Sheets handoff, including blank-looking
+  formulas, and skip the remote write when the marker already matches (#108).
 
 - Dataset-filtered searches (`search_tuik(kind="dataset")`, `search_tuik_datasets`)
   use hybrid ranking when the index has vectors (#80, ADR 0005 decision 10). On a
