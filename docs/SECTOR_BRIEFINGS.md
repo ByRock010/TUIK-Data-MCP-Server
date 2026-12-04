@@ -9,6 +9,26 @@ JSON bytes and use the same source and snapshot IDs.
 
 ## Replay an example
 
+### From a clean checkout
+
+The reviewed TÜİK responses for all three examples are retained in
+`tests/fixtures/sector_briefings`. The replay serves only those bytes, so it
+needs no network access and still works after TÜİK republishes a pinned file:
+
+```sh
+python -m pip install -e '.[pptx-out,pdf-out]'
+python scripts/replay_sector_briefing.py /tmp/sector-briefings
+```
+
+It writes `report.json`, `report.xlsx`, `report.pptx` and `report.pdf` for
+every sector in Turkish (publication theme) and English (institutional theme),
+and exits non-zero unless each example returns `ok` with all three formats.
+`--sector` and `--language` select one example. Values, sources, snapshot IDs
+and report IDs match the reviewed record; only the retrieval time is the time
+of the replay.
+
+### Through an MCP client
+
 1. Install the [PowerPoint and PDF extras](INSTALLATION.md) in the MCP server's
    existing environment.
 
@@ -23,9 +43,14 @@ JSON bytes and use the same source and snapshot IDs.
    prompt with the MCP `prompts/get` method.
 3. Open the artifact manifest and read the three format resources. Keep
    `report.json`, `report-recipe.json`, and the retained source files with them
-   when preserving the example. The digest pins are checked as each source is
-   read. If the provider replaces the file, review the new bytes before making
-   a new briefing. The older example stays linked to its original digest.
+   when preserving the example.
+
+This path reads the current official files. The digest pins are checked as each
+source is read. TÜİK replaces a monthly dataflow file when it publishes a new
+month, and the tool then returns `snapshot_changed` without a bundle. Use the
+checkout replay for the reviewed example. Before re-pinning, record the current
+responses with `--record DIR`, review the new bytes and values, then replace
+the retained set and the pins together.
 
 | Sector | Pinned selection | Scope to verify |
 | --- | --- | --- |

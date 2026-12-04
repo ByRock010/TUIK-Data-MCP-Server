@@ -1,5 +1,7 @@
 import base64
+import importlib.util
 from io import BytesIO
+from pathlib import Path
 from typing import get_args
 
 import pytest
@@ -10,8 +12,10 @@ from test_observations import labour_catalog
 from test_reports import DATA, calculation, observation, read, report_spec, summary
 
 from tuik_mcp.models.report import Report, ReportTheme
-from tuik_mcp.reports.sectors import Sector, sector_spec
+from tuik_mcp.reports.sectors import PINS, Sector, sector_spec
 from tuik_mcp.server import respond
+
+ROOT = Path(__file__).parents[1]
 
 
 @pytest.mark.parametrize("sector", get_args(Sector))
@@ -153,3 +157,33 @@ async def test_report_theme_cannot_add_an_unbound_directional_claim(tmp_path):
     assert payload["status"] == "rejected", payload
     assert any(problem.startswith("theme.header:") for problem in payload["problems"])
     assert payload["artifact"] is None
+
+
+async def test_every_pinned_example_replays_from_the_retained_sources(tmp_path):
+    # A clean checkout reproduces all three files after TÜİK republishes a pinned file.
+    pytest.importorskip("pptx")
+    pytest.importorskip("reportlab")
+    spec = importlib.util.spec_from_file_location(
+        "replay_sector_briefing", ROOT / "scripts/replay_sector_briefing.py"
+    )
+    replay = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(replay)
+    transport = replay.Replay()
+    results = await replay.build(transport, tmp_path, replay.examples("all", "all"))
+    assert not transport.unknown and replay.complete(results), results
+    values = {(r["sector"], r["language"]): r["values"] for r in results}
+    assert values["finance", "tr"] == {
+        "cpi": "140,77",
+        "inflation": "%29,77",
+        "unemployment": "%8,30",
+        "rate_gap": "-0,10 yüzde puan",
+    }
+    assert values["manufacturing", "en"] == {
+        "industry_change": "2.59%",
+        "industry_contribution": "2.28 percentage points",
+        "trade": "120.73",
+    }
+    assert values["local_policy", "tr"] == {"population": "2.911.853 kişi", "dependency": "%40,47"}
+    # The retained bytes are the pinned snapshots, so the pins and the fixtures move together.
+    retained = {item["sha256"] for item in transport.exchanges.values()}
+    assert set(PINS.values()) <= retained

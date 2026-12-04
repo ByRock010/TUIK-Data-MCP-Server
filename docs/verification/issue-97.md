@@ -15,5 +15,22 @@ charts. Nine PDF pages and sixteen slides rendered through LibreOffice Impress
 were visually inspected. The manufacturing example used a small embedded PNG
 to exercise the institutional logo slot.
 
+## Re-pin and retained replay — 2026-12-04
+
+TÜİK republished the CPI dataflow on 2026-12-03 with November data, so the
+finance example's live replay returned `snapshot_changed`. The other five
+pinned files were unchanged. The CPI pin now names the current file
+(`sha256:e27f5353…`). On 2026-12-04, all six examples (three sectors, two
+languages) returned `ok` against live TÜİK, and their values equal the table
+above. The October 2026 CPI values were not revised.
+
+The nine official responses those builds read are retained, compressed, in
+`tests/fixtures/sector_briefings` with their URLs, retrieval times and SHA-256
+digests. `scripts/replay_sector_briefing.py` serves only those bytes. Run with no
+network access, it produced XLSX, PPTX and PDF for all six examples. Their
+report IDs, values and sources equal the live run; only the retrieval times differ.
+`test_every_pinned_example_replays_from_the_retained_sources` runs the same
+replay in CI and checks that every pin is a retained file.
+
 Representative-user review under the [#85 protocol](issue-85/protocol.md)
 is pending. This record covers the source, claims, and repository checks.

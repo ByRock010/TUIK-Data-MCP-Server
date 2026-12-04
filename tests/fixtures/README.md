@@ -70,3 +70,13 @@ CI, and tests never download files. Spreadsheet readers are runtime dependencies
 so every install checks the XLS/XLSX observations; `tests/test_spreadsheet_parser.py`
 compares the parser with these goldens. CI installs the optional `fixtures` extra
 (pdfplumber) for the PDF checks, which base installs skip.
+
+## Sector briefing replay (#97, 2026-12-04)
+
+`sector_briefings/exchanges.json` indexes nine unmodified official TÜİK
+responses: the dataflow catalog, four dataflow CSV files, two press records
+and their two XLS downloads. Each body is stored gzip-compressed under its
+SHA-256 with the request URL, status, content type and retrieval time.
+`scripts/replay_sector_briefing.py` serves only these responses to rebuild the
+pinned sector examples offline; `--record` refreshes them from the live portal
+for review. Source and reuse terms are as for the corpus above.
