@@ -133,12 +133,13 @@ jobs:
       - name: Build public MCP image
         run: docker build -f Dockerfile.public -t tuik-mcp-public .
       - name: Start public MCP container and initialize
+        shell: bash
         run: |
           docker run --detach --name tuik-public-ci \
             --publish 127.0.0.1:10000:10000 \
             --env PORT=10000 --env TUIK_PUBLIC_URL=http://127.0.0.1:10000 tuik-mcp-public
           trap 'docker logs tuik-public-ci; docker rm -f tuik-public-ci' EXIT
-          curl --fail --silent --show-error --retry 12 --retry-connrefused --retry-delay 1 \
+          curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 1 --max-time 3 \
             http://127.0.0.1:10000/readyz | jq -e '.status == "ok"'
           curl --fail --silent --show-error \
             --header 'Content-Type: application/json' \
