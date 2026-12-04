@@ -9,10 +9,22 @@ covers package **0.4.0** from `develop` at `7915f8c`:
 - **Install:** clean wheel installs (core and `viz` on Python 3.12, all report
   extras on Python 3.13) discover 15 tools, and the doctor reports `ok`.
 
-The preparation environment cannot reach TÜİK. In the #150 review, the
-installed 0.4.0 wheel exposed 15 tools and all 10 live TÜİK tests passed. The
-full live MCP smoke is still **pending**; run it as described in the
-[release checklist](RELEASE_0.4.0.md) before promotion to `master`.
+In the #150 review, the installed 0.4.0 wheel exposed 15 tools and passed all
+10 live TÜİK tests.
+
+### Live promotion verification — 2026-12-04
+
+The full MCP stdio smoke passed on `develop` at `e5d569f` (the #150 merge),
+using Python 3.14.0 and an installed 0.4.0 wheel whose 90 package files matched
+that commit byte for byte.
+
+```bash
+TUIK_MIN_INTERVAL_SECONDS=2 python scripts/live_smoke.py --output /tmp/v0.4.0-live-smoke.json
+```
+
+The report returned `status: ok` with 15 tools, all eight search probes,
+verified CSV and Excel data flows, and the publication PDF check. Pacing was
+2 seconds between requests and 6 seconds between downloads.
 
 ## Usage checks and performance — 2026-11-10
 
