@@ -152,6 +152,12 @@ and [push event workflows](https://docs.github.com/en/actions/reference/workflow
 
 ## Releasing
 
+For v0.4.0, follow [`docs/RELEASE_0.4.0.md`](docs/RELEASE_0.4.0.md) and use
+[`docs/releases/v0.4.0.md`](docs/releases/v0.4.0.md) as the release notes. The
+preparation PR is a `chore/` topic PR into `develop`. Promotion to `master` with a
+merge commit, the annotated tag, the GitHub release and the live recovery run that
+closes #37 follow separately.
+
 For v0.3.0, follow [`docs/RELEASE_0.3.0.md`](docs/RELEASE_0.3.0.md) and use
 [`docs/releases/v0.3.0.md`](docs/releases/v0.3.0.md) as the release notes.
 The preparation PR closes #29 and epic #24 on its reviewed `develop` merge,
@@ -203,8 +209,8 @@ API/import payloads in [`.github/rulesets/`](.github/rulesets/). Changes to thes
 files alone do not update GitHub; an administrator must apply the payload with
 the repository rulesets API or import it in Settings → Rules → Rulesets.
 
-- Require a pull request before merging, with at least 1 approval; dismiss stale
-  approvals when reviewable changes are pushed and resolve review conversations
+- Require a pull request before merging, with at least 1 approval; retain approvals
+  when new commits are pushed and require review conversations to be resolved
 - Require `Lint and test (Python 3.12)`, `Lint and test (Python 3.13)`,
   `Docker build`, and `Branch policy`, all from the GitHub Actions app
 - Require topic branches to be up to date with `develop` before merging
@@ -290,5 +296,8 @@ node --test .github/scripts/report-live-contracts.test.cjs
 ```
 
 The smoke script exits nonzero on failure and writes a structured error JSON as
-well as a stderr traceback. Source text and exception logs remain untrusted data.
+well as a stderr traceback. The full smoke checks the installed MCP tool
+inventory before making live TÜİK calls. If a PR changes that inventory,
+update `EXPECTED_TOOLS` in `scripts/live_smoke.py` with the discovery test.
+Source text and exception logs remain untrusted data.
 See [GitHub's manual workflow prerequisites](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).

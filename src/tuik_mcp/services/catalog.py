@@ -1,15 +1,19 @@
 import asyncio
+import csv
+import io
 from datetime import datetime
 from urllib.parse import urlencode
 
 from tuik_mcp import charts
+from tuik_mcp.artifacts import ArtifactInput, ArtifactStore, PendingFile
 from tuik_mcp.cache import Cache, MemoryTTLCache
 from tuik_mcp.clients.base import HttpClient, SourceError
 from tuik_mcp.clients.classification import ClassificationClient
 from tuik_mcp.clients.tuik_portal import TuikPortal, normalize_result
 from tuik_mcp.config import CLASSIFICATION, PORTAL
+from tuik_mcp.databrowser.service import DataBrowser
 from tuik_mcp.identities import FILE_ID, KIND_TYPES, SEARCH_ID, key_parts
-from tuik_mcp.models.chart import ChartResponse
+from tuik_mcp.models.chart import ChartKind, ChartOptions, ChartResponse, ChartSpec
 from tuik_mcp.models.common import SearchInput, now
 from tuik_mcp.models.dataset import (
     DataResponse,
@@ -38,21 +42,84 @@ from tuik_mcp.search.backend import (
     SearchFilters,
     SearchHits,
 )
+from tuik_mcp.search.embeddings import Embedder
 from tuik_mcp.search.indexer import OpenSearchStore
+from tuik_mcp.services.calculations import CalculationService
 from tuik_mcp.services.files import FileStore
+from tuik_mcp.services.observations import ObservationService
 from tuik_mcp.services.parsing import parse_source_in_thread
 from tuik_mcp.services.query import QueryService
+from tuik_mcp.services.report_refresh import ReportRefreshService
+from tuik_mcp.services.reports import ReportService
+from tuik_mcp.services.workbooks import WorkbookService
 from tuik_mcp.utils.normalization import turkish_casefold, validate_id
+
+SOURCE_TYPES = {
+    "csv": "text/csv",
+    "xls": "application/vnd.ms-excel",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+CHART_TYPES = {"png": "image/png", "svg": "image/svg+xml", "pdf": "application/pdf"}
+
+
+def plain_number(value: float | None) -> str:
+    if value is None:
+        return ""
+    return str(int(value)) if value.is_integer() else repr(value)
+
+
+def chart_csv(plot, x: list[str], spec: ChartSpec | None = None) -> bytes:
+    """The plotted values exactly as drawn: one row per x label, one column per line."""
+    output = io.StringIO()
+    writer = csv.writer(output, lineterminator="\n")
+    writer.writerow([" | ".join(x), *(line.name for line in plot.lines)])
+    labels = (
+        [plain_number(value) for value in spec.x_values]
+        if spec and spec.x_values
+        else (plot.labels)
+    )
+    for index, label in enumerate(labels):
+        writer.writerow([label, *(plain_number(line.values[index]) for line in plot.lines)])
+    return output.getvalue().encode()
+
+
+def chart_notes(
+    title: str, unit: str | None, citation: str, warnings: list[str], *, spec: ChartSpec | None
+) -> bytes:
+    lines = [title, f"Birim / unit: {unit}" if unit else None, citation, ""]
+    if spec:
+        lines.extend(
+            [spec.source_note, spec.alt_text, "Chart data and layout: chart-spec.json", ""]
+        )
+    lines += ["Uyarılar / warnings:", *(f"- {w}" for w in warnings)] if warnings else []
+    lines += [
+        "",
+        "chart-data.csv holds the plotted values; empty cells are gaps in the source.",
+        "manifest.json lists every input, its SHA-256 and the selection used.",
+    ]
+    return ("\n".join(line for line in lines if line is not None) + "\n").encode()
 
 
 class CatalogService:
-    def __init__(self, http: HttpClient, cache: Cache | None = None):
-        self.portal = TuikPortal(http)
+    def __init__(
+        self,
+        http: HttpClient,
+        cache: Cache | None = None,
+        *,
+        files: FileStore | None = None,
+        dataset_lock: asyncio.Lock | None = None,
+        dataset_cache: Cache | None = None,
+        artifacts: ArtifactStore | None = None,
+    ):
+        self.portal = files.portal if files is not None else TuikPortal(http)
         self.classifications = ClassificationClient(http)
+        self.databrowser = DataBrowser(http)
         self.cache = cache if cache is not None else MemoryTTLCache()
-        self._dataset_lock = asyncio.Lock()
-        self.files = FileStore(self.portal)
+        self._dataset_lock = dataset_lock if dataset_lock is not None else asyncio.Lock()
+        self._dataset_cache = dataset_cache if dataset_cache is not None else self.cache
+        self.files = files if files is not None else FileStore(self.portal)
         self.queries = QueryService(self.files, http.settings)
+        self.artifacts = artifacts if artifacts is not None else ArtifactStore(http.settings)
         settings = http.settings
         self.index = (
             OpenSearchBackend(
@@ -60,12 +127,20 @@ class CatalogService:
                     str(settings.opensearch_url), timeout=settings.opensearch_timeout_seconds
                 ),
                 settings.opensearch_index,
+                Embedder(cache_dir=settings.embedding_cache_dir, local_files_only=True)
+                if settings.semantic_search
+                else None,
             )
             if settings.opensearch_url is not None
             else None
         )
         self.literal = LiteralBackend(self._datasets)
         self.portal_search = PortalBackend(self.search)
+        self.normalized = ObservationService(self)
+        self.calculations = CalculationService(self)
+        self.reports = ReportService(self)
+        self.report_refresh = ReportRefreshService(self)
+        self.workbooks = WorkbookService(self.normalized)
 
     async def close(self) -> None:
         if self.index is not None:
@@ -77,7 +152,7 @@ class CatalogService:
     async def _datasets(self) -> tuple[datetime, list[TuikResource]]:
         # Share one catalog fetch across discovery/detail and concurrent tool calls.
         async with self._dataset_lock:
-            cached = self.cache.get("datasets")
+            cached = self._dataset_cache.get("datasets")
             if cached is not None:
                 return cached
             flows = await self.portal.flows()
@@ -86,18 +161,23 @@ class CatalogService:
             for resource in resources:
                 resource.retrieved_at = retrieved_at
             result = (retrieved_at, resources)
-            self.cache.set("datasets", result, 3600)
+            self._dataset_cache.set("datasets", result, 3600)
             return result
 
     async def search_index(
-        self, query: str, filters: SearchFilters, limit: int = 10, offset: int = 0
+        self,
+        query: str,
+        filters: SearchFilters,
+        limit: int = 10,
+        offset: int = 0,
+        group: bool = False,
     ) -> SearchHits:
         """Indexed search, else literal dataflows (datasets only) or the live portal."""
         if self.index is None:
             reason = "Indexed search is not configured (TUIK_OPENSEARCH_URL)"
         else:
             try:
-                return await self.index.search(query, filters, limit, offset)
+                return await self.index.search(query, filters, limit, offset, group)
             except BackendUnavailable as exc:
                 reason = f"Indexed search is unavailable ({exc})"
         if filters.kinds == ["dataset"]:
@@ -168,6 +248,7 @@ class CatalogService:
             source_url=f"{PORTAL}/api/tr/dataflows",
             retrieved_at=retrieved_at,
             backend=hits.backend,
+            ranking=hits.ranking,
             warnings=hits.warnings,
         )
 
@@ -181,6 +262,8 @@ class CatalogService:
         published_before: str | None = None,
         downloadable_only: bool = False,
         live: bool = False,
+        group_series: bool = False,
+        series: str | None = None,
     ) -> IndexedSearchResponse:
         args = IndexedSearchInput(
             query=query,
@@ -191,10 +274,13 @@ class CatalogService:
             published_before=published_before,
             downloadable_only=downloadable_only,
             live=live,
+            group_series=group_series,
+            series=series,
         )
         filters = SearchFilters(
             kinds=[args.kind] if args.kind else [],
             themes=[args.theme] if args.theme else None,
+            series_ids=[args.series] if args.series else None,
             published_after=args.published_after,
             published_before=args.published_before,
             downloadable=True if args.downloadable_only else None,
@@ -202,9 +288,14 @@ class CatalogService:
         hits = (
             await self.portal_search.search(args.query, filters, args.limit)
             if args.live
-            else await self.search_index(args.query, filters, args.limit)
+            else await self.search_index(args.query, filters, args.limit, group=args.group_series)
         )
         warnings = list(hits.warnings)
+        if args.theme and hits.backend == "opensearch" and hits.total == 0:
+            warnings.append(
+                f"No results with theme {args.theme!r}. The filter needs a full theme name "
+                "exactly as list_tuik_themes returns it (case-sensitive)."
+            )
         if hits.backend != "opensearch":
             warnings.append(
                 "Facets, scores, highlights and indexed_at are unavailable without the index."
@@ -218,6 +309,7 @@ class CatalogService:
             query=args.query,
             source={"opensearch": "index", "portal": "portal", "literal": "catalog"}[hits.backend],
             backend=hits.backend,
+            ranking=hits.ranking,
             source_url=f"{PORTAL}/tr/search?" + urlencode({"q": args.query}),
             results=[
                 TuikSearchResult(
@@ -238,6 +330,8 @@ class CatalogService:
                     formats=hit.formats,
                     page=hit.page,
                     sheet=hit.sheet,
+                    series_id=hit.series_id,
+                    series=hit.series,
                 )
                 for hit in hits.hits
             ],
@@ -549,7 +643,7 @@ class CatalogService:
                     if len(rows) < limit:
                         rows.append(row)
             base.update(source_url=verified.source_url, retrieved_at=file.retrieved_at)
-            return DataResponse(
+            response = DataResponse(
                 **base,
                 status="ok",
                 format=verified.format,
@@ -573,6 +667,7 @@ class CatalogService:
                     "Spreadsheet values preserve source precision. Exact filters apply locally."
                 ),
             )
+            return await self.files.work(self.queries.bounded, response)
         if sheet is not None:
             raise ValueError("sheet applies only to XLS/XLSX files")
         if filters and verified.format != "csv":
@@ -595,7 +690,7 @@ class CatalogService:
         )
         columns, rows, total = table.columns, table.rows, table.total_rows
         base.update(source_url=verified.source_url, retrieved_at=file.retrieved_at)
-        return DataResponse(
+        response = DataResponse(
             **base,
             status="ok",
             columns=columns,
@@ -607,6 +702,23 @@ class CatalogService:
                 "CSV strings are preserved as published. Exact filters are applied "
                 "locally after bounded download."
             ),
+        )
+        return await self.files.work(self.queries.bounded, response)
+
+    async def observations(self, resource_id: str | None = None, **selection):
+        """Normalized observations of a reviewed source family (#87)."""
+        return await self.normalized.observations(resource_id, **selection)
+
+    async def calculate(self, resource_id: str, operation: str, **specification):
+        """Auditable derived values from reviewed observations (#89)."""
+        return await self.calculations.calculate(resource_id, operation, **specification)
+
+    async def report(
+        self, spec, *, pptx: bool = False, docx: bool = False, docx_template=None, pdf: bool = False
+    ):
+        """Build a validated evidence-bound bundle with the requested report formats."""
+        return await self.reports.build(
+            spec, pptx=pptx, docx=docx, docx_template=docx_template, pdf=pdf
         )
 
     async def inspect(
@@ -721,7 +833,7 @@ class CatalogService:
         resource_id: str,
         x: list[str],
         y: list[str],
-        chart: str = "line",
+        chart: ChartKind = "line",
         *,
         series: str | None = None,
         sheet: str | None = None,
@@ -731,11 +843,29 @@ class CatalogService:
         title: str | None = None,
         decimal_separator: str | None = None,
         labels: list[str] | None = None,
+        save: bool = False,
+        chart_options: ChartOptions | dict | None = None,
     ) -> tuple[ChartResponse, bytes | None]:
-        """Chart the rows get_tuik_data would read, from the same retained snapshot (#72)."""
+        """Chart the rows get_tuik_data would read, from the same retained snapshot (#72).
+
+        save=True also writes an immutable artifact bundle (#88): the PNG, the plotted
+        values as CSV, notes with the citation and the unchanged source file.
+        """
         validate_id(resource_id)
-        if chart not in {"line", "bar"}:
-            raise ValueError("chart must be 'line' or 'bar'")
+        if type(save) is not bool:
+            raise ValueError("save must be a boolean")
+        if chart not in {"line", "bar", "horizontal_bar", "ranked_bar", "scatter", "heatmap"}:
+            raise ValueError("Unsupported chart kind")
+        enhanced = chart_options is not None or chart not in {"line", "bar"}
+        options = (
+            ChartOptions.model_validate(chart_options)
+            if chart_options is not None
+            else (ChartOptions())
+        )
+        if not save and any(output != "png" for output in options.formats):
+            raise ValueError("Request save=true for SVG and PDF resource links")
+        if chart != "scatter" and options.x_unit is not None:
+            raise ValueError("x_unit is supported only for scatter charts")
         for name, names, most in (("x", x, 3), ("y", y, 6)):
             if (
                 not isinstance(names, list)
@@ -743,6 +873,8 @@ class CatalogService:
                 or any(not isinstance(c, str) or not 1 <= len(c) <= 200 for c in names)
             ):
                 raise ValueError(f"{name} must list 1-{most} exact column names")
+        if chart == "scatter" and (len(x) != 1 or last is not None):
+            raise ValueError("Scatter requires exactly one numeric x column and no last window")
         if labels is not None and (
             not isinstance(labels, list)
             or any(not isinstance(label, str) or not 1 <= len(label) <= 100 for label in labels)
@@ -832,9 +964,8 @@ class CatalogService:
                 f"Workbook has no sheet named {sheet!r}; sheets: {[t.sheet for t in tables]}"
             )
         heading = title or table.title or resource.title or resource_id
-        retrieved = file.retrieved_at.date().isoformat()
         # Download URLs change within hours (#27); the image cites the resource page.
-        footer = f"Kaynak: TÜİK · {resource.source_url[:120]} · Erişim: {retrieved}"
+        footer = charts.source_caption(resource.source_url, file.retrieved_at)
         try:
             columns, rows = await self.files.work(evaluate, table, query, filters, limits)
             plot = await self.files.work(
@@ -847,10 +978,45 @@ class CatalogService:
                 last=last,
                 decimal_separator=decimal_separator,
                 labels=labels,
+                scatter=chart == "scatter",
             )
-            image, width, height = await self.files.work(
-                charts.render, plot, chart, heading, table.unit, footer
+            spec = (
+                charts.prepare_spec(
+                    plot,
+                    chart,
+                    options,
+                    title=heading,
+                    x=x,
+                    source_unit=table.unit,
+                    resource_id=resource_id,
+                    source_url=resource.source_url,
+                    retrieved_at=file.retrieved_at,
+                    snapshot_id="sha256:" + file.digest,
+                    decimal_separator=decimal_separator,
+                )
+                if enhanced
+                else None
             )
+            spec_bytes = spec.model_dump_json().encode() if spec is not None and save else None
+            if spec_bytes is not None and len(spec_bytes) > charts.MAX_SPEC_BYTES:
+                raise QueryError(
+                    "chart_limit_exceeded",
+                    "ChartSpec exceeds the byte limit; narrow the selection.",
+                )
+            images = {}
+            width = height = None
+            for output in options.formats:
+                if spec:
+                    rendered_image, pixel_width, pixel_height = await self.files.work(
+                        charts.render_spec, spec, output
+                    )
+                else:
+                    rendered_image, pixel_width, pixel_height = await self.files.work(
+                        charts.render, plot, chart, heading, table.unit, footer
+                    )
+                images[output] = rendered_image
+                if output == "png":
+                    width, height = pixel_width, pixel_height
         except QueryError as exc:
             raise SourceError(exc.code, str(exc), verified.source_url) from exc
         warnings = [*table.warnings, *plot.warnings]
@@ -858,11 +1024,99 @@ class CatalogService:
             warnings.append(
                 f"{len(plot.labels)} bars are hard to read; consider chart='line' or last."
             )
+        artifact = None
+        if save:
+            selection = dict(
+                x=x,
+                y=y,
+                chart=chart,
+                series=series,
+                sheet=table.sheet,
+                filters=filters,
+                query=query.model_dump(mode="json", exclude_defaults=True),
+                last=last,
+                decimal_separator=decimal_separator,
+                labels=labels,
+                chart_options=options.model_dump(mode="json", exclude_none=True) if spec else None,
+            )
+            files = [
+                PendingFile(
+                    name=f"chart.{extension}",
+                    role="output",
+                    mime_type=CHART_TYPES[extension],
+                    content=content,
+                )
+                for extension, content in images.items()
+            ]
+            if spec_bytes is not None:
+                files.append(
+                    PendingFile(
+                        name="chart-spec.json",
+                        role="data",
+                        mime_type="application/json",
+                        content=spec_bytes,
+                    )
+                )
+            files.extend(
+                [
+                    PendingFile(
+                        name="chart-data.csv",
+                        role="data",
+                        mime_type="text/csv",
+                        content=chart_csv(plot, x, spec),
+                    ),
+                    PendingFile(
+                        name="README.txt",
+                        role="notes",
+                        mime_type="text/plain",
+                        content=chart_notes(
+                            heading, spec.unit if spec else table.unit, footer, warnings, spec=spec
+                        ),
+                    ),
+                ]
+            )
+            manifest = await self.artifacts.create(
+                kind="chart",
+                title=heading,
+                citation=footer,
+                inputs=[
+                    ArtifactInput(
+                        resource_id=resource_id,
+                        source_url=resource.source_url,
+                        file_url=verified.source_url,
+                        format=verified.format,
+                        retrieved_at=file.retrieved_at,
+                        publication_date=resource.publication_date,
+                        sha256=file.digest,
+                        size=len(file.body),
+                        selection={k: v for k, v in selection.items() if v not in (None, {}, [])},
+                    )
+                ],
+                files=files,
+                sources={
+                    0: (
+                        f"source.{verified.format}",
+                        SOURCE_TYPES.get(verified.format, "application/octet-stream"),
+                        file.body,
+                    )
+                },
+                transformations=[
+                    "Rows selected with get_tuik_data semantics (filters, query predicates, sort).",
+                    "Published strings parsed as numbers; empty, placeholder and non-numeric "
+                    "cells are gaps, never zero.",
+                    f"Points ordered {plot.order}"
+                    + (f"; the last {last} kept" if last is not None else "")
+                    + ".",
+                ],
+                warnings=warnings,
+            )
+            artifact = self.artifacts.summary(manifest)
         return ChartResponse(
+            artifact=artifact,
             **base,
             status="ok",
             title=heading,
-            unit=table.unit,
+            unit=spec.unit if spec else table.unit,
             format=verified.format,
             sheet=table.sheet,
             sheets=[] if csv else [t.sheet for t in tables],
@@ -872,15 +1126,19 @@ class CatalogService:
             x_points=len(plot.labels),
             matched_rows=len(rows),
             series=charts.summarize(plot),
-            image="image/png",
+            image="image/png" if "png" in images else None,
             width_px=width,
             height_px=height,
+            alt_text=spec.alt_text if spec else None,
             warnings=warnings,
             message=(
-                "PNG chart of the published values; gaps are empty cells, placeholders or "
+                "Chart of the published values. Cite source_url and verify exact values with "
+                "get_tuik_data. Saved SVG and PDF files are resource links."
+                if enhanced
+                else "PNG chart of the published values; gaps are empty cells, placeholders or "
                 "non-numeric values. Cite source_url and verify exact values with get_tuik_data."
             ),
-        ), image
+        ), images.get("png")
 
     async def document(
         self,

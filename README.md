@@ -5,22 +5,30 @@ Kurumu (TÜİK) statistical resources. It searches the current data portal, retr
 bulletin and dataset metadata, returns bounded rows from public CSV and Excel exports, and
 verifies official table downloads. Runtime results always come from TÜİK.
 
-Version 0.3.0 prepares nine tools with optional Turkish OpenSearch discovery,
-filters, highlights and facets, alongside Excel/PDF reading, bounded table queries
-and optional PNG charts. See the [release notes](docs/releases/v0.3.0.md) for scope
-and upgrade details, and the [release checklist](docs/RELEASE_0.3.0.md) for candidate
-verification and pending reviewed promotion/publication.
+Version 0.4.0 prepares fifteen tools. On top of discovery, Excel/PDF reading,
+bounded queries and charts, it adds reviewed observations, auditable
+calculations, snapshot-pinned Excel workbook export, evidence-bound reports
+with PowerPoint, Word and PDF outputs, saved-report refresh and an audited
+DataBrowser pilot. See the
+[release notes](docs/releases/v0.4.0.md) for scope and upgrade details, and the
+[release checklist](docs/RELEASE_0.4.0.md) for candidate verification and the
+pending reviewed promotion and publication.
 
 ## Implemented tools
 
 | Tool | Purpose |
 | --- | --- |
-| `search_tuik(query, limit=10, kind=None, theme=None, published_after=None, published_before=None, downloadable_only=False, live=False)` | Turkish indexed discovery with filters, highlights and facets; table/PDF-page content search; optional live portal search |
+| `search_tuik(query, limit=10, kind=None, theme=None, published_after=None, published_before=None, downloadable_only=False, live=False, group_series=False, series=None)` | Turkish indexed discovery with filters, highlights and facets; table/PDF-page content search; optional live portal search |
 | `search_tuik_datasets(query, limit=10, downloadable_only=True, theme=None)` | Search the export catalog for datasets with reusable IDs and public export formats |
 | `get_tuik_resource(resource_id)` | Metadata, official source and available downloads |
 | `get_tuik_data(resource_id, filters={}, limit=100, sheet=None, query=None, cursor=None)` | CSV/XLS/XLSX rows; optional projection, typed predicates, stable sorting and snapshot-bound continuation |
 | `inspect_tuik_data(resource_id, sheet=None, columns=None, max_values=20)` | Profile a CSV/XLS/XLSX table: exact column keys, observed values, empty counts and type hints |
-| `chart_tuik_data(resource_id, x, y, chart="line", series=None, sheet=None, filters=None, query=None, last=None, title=None, decimal_separator=None, labels=None)` | Draw CSV/XLS/XLSX rows as a PNG line or bar chart with a JSON summary (needs the `viz` extra) |
+| `chart_tuik_data(resource_id, x, y, chart="line", series=None, sheet=None, filters=None, query=None, last=None, title=None, decimal_separator=None, labels=None, save=False, chart_options=None)` | Plot CSV/XLS/XLSX rows with a JSON summary and optional downloadable PNG, SVG, PDF and reusable chart data (needs the `viz` extra) |
+| `get_tuik_observations(resource_id=None, filters=None, period_from=None, period_to=None, limit=50, snapshot_id=None, cursor=None)` | Typed observations of reviewed source families: exact values, CSV record lineage, period, geography, unit, measure and adjustment; without `resource_id`, lists the recipes |
+| `calculate_tuik_series(resource_id, operation, filters=None, basis=None, periods=None, window=None, base_period=None, period_from=None, period_to=None, decimals=2, snapshot_id=None, save=False)` | Derived values from reviewed observations: differences, percent and percentage-point changes, moving averages, extrema and rebasing, with formula, input IDs, unit and rounding; `save` stores a recomputable bundle |
+| `build_tuik_report(spec)` | Evidence-bound report for every renderer: resolves observation, calculation and series evidence, checks every number, date and comparison in the narrative against it, and saves `report.json`, an escaped `report.md`, `evidence.csv` and the sources |
+| `refresh_tuik_report(manifest_uri, series_through=None, source_cutoff=None)` | Replay a saved report against current official evidence and retrieve the change ledger and preserved baseline |
+| `export_tuik_workbook(resource_id, filters=None, period_from=None, period_to=None, snapshot_id=None)` | Export a reviewed observation selection as an editable XLSX with analysis, original values and a provenance manifest |
 | `read_tuik_document(resource_id, page=1, max_chars=8000, offset=0, tables=False)` | Read a PDF page with bounded text and continuation; optional best-effort page tables |
 | `list_tuik_themes()` | Current major statistical categories |
 | `search_tuik_classifications(query, limit=10)` | Classification Server search, including NACE |
@@ -32,6 +40,15 @@ instructions.
 
 ## Installation
 
+The [local hosted pilot](docs/HOSTED_MCP.md) provides an optional authenticated
+Streamable HTTP entry point and a loopback TLS recipe.
+
+
+For installation from a built wheel, Windows instructions, client setup and the
+read-only `tuik-mcp-doctor` command, see [installation and diagnostics](docs/INSTALLATION.md).
+The examples below install from a source checkout; no public package-index
+publication or ownership of the distribution name is implied.
+
 Requires Python 3.12 or newer. From the directory containing `pyproject.toml`:
 
 ```bash
@@ -42,6 +59,9 @@ python -m pip install -e '.[dev,viz]'
 
 The `viz` extra installs matplotlib for `chart_tuik_data`. Without it, every
 other tool works and the chart tool returns `visualization_unavailable`.
+The optional `semantic` extra (`fastembed`, ONNX, no PyTorch) enables
+[hybrid semantic search](#hybrid-semantic-search) on an index built with
+`--embeddings`.
 
 Alternatively, with uv:
 
@@ -86,6 +106,31 @@ executable (`Scripts/tuik-mcp.exe` on Windows). Any stdio-compatible MCP
 client can launch the same command; no API key or working-directory setting is
 required. Restart the client after changing its configuration.
 
+## Guided workflows
+
+Clients that expose MCP prompts can list and open these four recipes. In a
+client without a prompt menu, paste the example question and follow the same
+tool sequence. The examples correspond to the
+[frozen benchmark tasks](docs/verification/issue-85/tasks.json).
+
+| MCP prompt | Text-only example and first steps |
+| --- | --- |
+| `latest_indicator_brief` | “Son TÜFE bültenindeki yıllık ve aylık değişimi, dönemi ve baz yılını ver.” Start with live bulletin search, then open the returned ID. |
+| `regional_comparison` | “2025 ADNKS sonuçlarına göre İstanbul ve Ankara il nüfuslarını karşılaştır.” Open the regional release, inspect the table, and select the exact province labels. |
+| `trend_analysis` | “Altın hariç dış ticaret hadlerinde gıda grubunun 2015 Ocak–Mart eğilimini göster.” Discover the dataset, inspect its exact columns or reviewed recipe, and retrieve the full selected range. |
+| `source_methodology_audit` | “Eylül 2026 işgücü araştırmasının görüşme yöntemlerini ve örnek hacmini sayfa numarasıyla doğrula.” Follow the release's methodology link and read the relevant document pages. |
+
+Before asking for a report or artifact, verify the indicator, observation
+period and frequency, geography, unit/base, adjustment, release cutoff and
+output format. An unsupported request such as monthly unemployment for
+İstanbul should identify the missing geography/frequency combination and offer
+annual provincial or monthly national estimates, labelled by scope.
+
+If indexed search is unavailable, use the Turkish literal dataset catalog or
+live portal search. The trend workflow can provide a PNG and its CSV/source
+bundle when the visualization extra and client support are present. A sourced
+text table uses the same selection in a core-only installation or text client.
+
 ## Example questions and calls
 
 ```text
@@ -121,6 +166,23 @@ never returned. See [file content index](docs/CONTENT_INDEX.md).
 ```json
 {"query": "CATI telefonla görüşme", "kind": "document_chunk", "limit": 3}
 ```
+
+Monthly bulletins can fill a page with releases of one series. Set
+`group_series: true` for one result per bulletin series (#78): its best-matching
+release, with `series.collapsed` (other matching releases or metadata folded in),
+`series.releases` and `series.latest` (the newest indexed release). Indexed
+bulletin and metadata results always carry `series_id`; pass it as `series` to
+list that series' releases. `total` and facets still count documents.
+
+```json
+{"query": "Sanayi Üretim Endeksi", "group_series": true, "limit": 10}
+{"query": "Sanayi Üretim Endeksi", "series": "series:press:45729", "limit": 20}
+```
+
+Grouping is off by default. On the reviewed 48-query pool it raised
+series-collapsed nDCG@10 from 0.425 to 0.741 but lowered plain nDCG@10 from 0.856
+to 0.553, because the rubric counts every historical release as relevant; see the
+[evaluation](docs/verification/issue-78-series-grouping-2026-11-19.md).
 
 `theme` is an exact full stored
 name (case-sensitive for this tool; use `list_tuik_themes`). Publication bounds are
@@ -170,7 +232,8 @@ matching, without stemming or semantic search. Optional `theme` must match the f
 major theme name, case-insensitively; use `list_tuik_themes` to discover names.
 When an OpenSearch index is configured (see below), the same tool ranks the index
 instead (`backend: "opensearch"`) with Turkish stemming, ASCII folding and
-abbreviation synonyms; results still resolve through the live catalog, and any
+abbreviation synonyms, plus semantic ranking when the index has vectors
+(`ranking: "hybrid"`, #80); results still resolve through the live catalog, and any
 fallback to literal matching is reported in `warnings`.
 
 By default only datasets advertising public exports are included. Set
@@ -299,7 +362,7 @@ Inspection and queries share the one-hour file snapshot: inspecting again or cal
 confirms both read the same version. Budgets (`TUIK_INSPECT_*` in `.env.example`)
 bound rows scanned (100,000), columns profiled (100; pass `columns` for others),
 distinct values tracked per column (10,000) and column-profile output (64 KiB,
-measured as UTF-8 bytes of the indented JSON the MCP response carries). When output
+measured as UTF-8 bytes of the compact JSON the MCP response carries). When output
 is limited, listed values shrink first, then trailing columns are omitted, with
 warnings; a single profile that cannot fit is omitted rather than exceeding the
 limit. `max_values` (1–200) and `columns` (1–50 names) are validated.
@@ -386,6 +449,87 @@ hours, so the summary's `source_url` names the downloaded file instead. `chart="
 (a warning appears above 60). Bulletins with related datasets return
 `related_datasets`, and PDFs return `download_available`; neither includes an image.
 
+With `save: true` the chart is also stored as an immutable report artifact for the user to
+download. It holds `chart.png`, `chart-data.csv` (the plotted values), `README.txt` (the
+citation and warnings) and the unchanged source file. `manifest.json` pins the source's
+SHA-256, retrieval time and the exact selection. The result lists each file as an MCP
+resource link (`tuik-artifact://<id>/<name>`, read with `resources/read`). On the computer
+running the server, `tuik-mcp-artifacts export <id> --to <directory>` copies a bundle.
+Bundles expire after a day by default and are never refreshed in place. See
+[report artifacts](docs/ARTIFACTS.md) for storage, budgets and safety rules.
+
+Use `chart_options` for vector files, themes and portable plot data. Horizontal and
+ranked bars, scatter and heatmaps are also available. See the [chart contract](docs/CHARTS.md).
+
+## Audited DataBrowser pilot
+
+`query_tuik_dimensions` inspects versioned dimension codelists and queries
+bounded selections for six audited flows. See the [dimensional data contract](docs/DIMENSIONAL_DATA.md).
+
+## Typed observations
+
+Call `get_tuik_observations` without arguments to list reviewed CSV and Excel
+recipes. With a recipe's `resource_id`, it returns exact decimal values with
+source text, period, geography, unit and adjustment. CSV observations cite the
+source record. Workbook observations cite the worksheet, cell and header anchors
+within the pinned snapshot. A period range reports gaps for each series and
+`next_cursor` pins the snapshot, recipe version and selection. Housing sales
+remain unavailable pending source validation. See [normalized observations](
+docs/OBSERVATIONS.md).
+
+## Calculations on typed observations
+
+`calculate_tuik_series` computes changes and comparisons from one reviewed
+series before a number reaches prose or a chart. It reads the complete
+normalized snapshot, matches periods by calendar position, and returns each
+result with its formula, input observation IDs, output unit and rounding.
+Missing periods stay missing. Incompatible units, adjustments and index bases
+are refused, and every result is labelled as derived, not published by TÜİK.
+`save=true` stores a bundle that recomputes to the same results. See
+[calculations](docs/CALCULATIONS.md).
+
+## Evidence-bound reports
+
+`build_tuik_report` turns reviewed evidence into one validated report that the
+PowerPoint, PDF and Word renderers read without recalculating or adding prose.
+Each value cites an observation ID or a deterministic calculation ID with its
+period and unit. A finding without text gets a deterministic Turkish or English
+sentence. Host-written narrative must bind every number to evidence; changed
+signs, units, dates and unsupported comparisons are rejected or kept as a
+visibly marked draft. The latest release, latest observation, retrieval time and
+data cutoff stay distinct, and coverage gaps and method notes become visible
+limitations. See [reports](docs/REPORTS.md).
+
+With the `pptx-out` extra, `pptx: true` adds `report.pptx` to the same bundle:
+an editable 16:9 briefing with native text, tables and line/bar charts whose
+data are embedded, a source note on every analytical slide and full citations
+in the speaker notes. See [PowerPoint briefings](docs/REPORT_PPTX.md).
+
+With the `docx-out` extra, `docx: true` adds `report.docx` to the same bundle:
+an editable Word brief with real headings, repeating table headers, numbered
+captions, page numbers and linked official sources. See
+[Word briefs](docs/REPORT_DOCX.md).
+
+## Export a reviewed selection to Excel
+
+Use `get_tuik_observations` to inspect the reviewed recipe, filters and coverage.
+Call `export_tuik_workbook` with the same resource ID, filters and period range.
+Pass the inspected `snapshot_id` if you need to pin the export to that exact file.
+An export includes the entire selection, even when the observation response had
+multiple pages. Narrow selections larger than 10,000 observations.
+
+The workbook includes typed values, the original text and source locators,
+materialized per-series counts and extrema, and a Sources and Methods sheet.
+Percent cells use Excel's fractional storage and percentage formatting. Codes
+are text. Blank numeric cells keep their source status and marker. The exact
+normalized decimal is available alongside Excel's 15-digit numeric value. A
+fully covered range with one comparable series and 2–60 valid periods also gets
+an editable line chart. Excel charting does not require the `viz` extra.
+
+Use `resources/read` on the XLSX link to retrieve the file and on `manifest_uri`
+to retrieve the source hashes, recipe version and range coverage. The export
+uses the same retention and limits as other [report artifacts](docs/ARTIFACTS.md).
+
 ## Read PDF documents
 
 Search for a publication/report, then pass its returned ID to `read_tuik_document`.
@@ -446,7 +590,8 @@ page, waits for its countdown and retries within the attempt budget. If the limi
 persists, `get_tuik_data` returns `download_throttled`. Dataflow CSV exports are not
 limited this way and keep the normal request pacing.
 
-The User-Agent is `Mozilla/5.0 (compatible; tuik-mcp/0.1; public statistical research)`.
+The User-Agent is `Mozilla/5.0 (compatible; tuik-mcp/<major.minor>; public statistical research)`,
+with the installed package's version.
 The public portal rejected curl's default User-Agent during investigation; this
 compatible agent explicitly identifies the project. No login or credentials are
 used. See [source research](docs/TUIK_SOURCES.md).
@@ -484,6 +629,9 @@ or process-memory sandbox for malicious library inputs.
 
 # Slower requests for a release acceptance run (file downloads keep their 6 s spacing)
 TUIK_MIN_INTERVAL_SECONDS=2 .venv/bin/python scripts/live_smoke.py --output /tmp/tuik-release.json
+
+# 32 usage checks with latency, response size and upstream requests per call
+.venv/bin/python scripts/usage_perf.py --output /tmp/tuik-usage-perf.json
 ```
 
 Offline tests use reduced real response fixtures and mocked HTTP, plus an actual
@@ -644,6 +792,49 @@ curl 'http://localhost:9200/_cat/aliases/tuik-resources?v'
 curl 'http://localhost:9200/tuik-resources/_search?q=title.ascii:issizlik&pretty'
 ```
 
+### Hybrid semantic search
+
+An index built with `--embeddings` also stores a multilingual-e5-small vector per
+dataflow, bulletin and metadata record (#21, [ADR 0005](docs/adr/0005-hybrid-semantic-search.md)).
+`search_tuik` then fuses the lexical query with k-NN similarity by equal-weight
+reciprocal rank. On the frozen 48-query evaluation this raised reviewed nDCG@10
+from 0.694 to 0.852 and MRR@10 from 0.880 to 0.990. See the
+[report](docs/verification/issue-21-hybrid-search-2026-11-05.md) for limitations:
+abbreviations regress, the gain mostly brings more releases of already relevant
+series, and grading is AI-only.
+
+```bash
+python -m pip install -e '.[semantic]'
+# Downloads the model (about 490 MB) once to ~/.cache/tuik-mcp/models.
+tuik-mcp-index --full --embeddings --listing-attempts 2 --alternate-listing-mode \
+  --report /tmp/index-full.json
+tuik-mcp-index --incremental --embeddings --report /tmp/index-incremental.json
+```
+
+The server uses the cached model files only and never downloads during a tool call.
+Responses report `ranking: "hybrid"` or `"lexical"`. Searches stay lexical with
+these settings:
+
+- the index has no vectors;
+- the extra or model is missing (with a warning);
+- `TUIK_SEMANTIC_SEARCH=false`;
+- the request filters to `table` or `document_chunk` (file content has no vectors);
+- a bare curated abbreviation: TÜFE, ÜFE, Yİ-ÜFE, GSYH, HİA, ADNKS or NACE
+  (including case-insensitive ASCII spellings and `Yİ ÜFE`);
+- results beyond the first 50.
+
+Bare abbreviations use the existing synonym-aware lexical query, ordered by score
+then stable ID, without loading the embedding model. `ranking: "lexical"` and a
+warning explain the choice when semantic search is enabled. Queries with added
+context, such as `TÜFE 2026`, keep the usual hybrid scope. On the frozen #21 pool,
+this routing restores abbreviation nDCG@10 to 0.9110 and raises overall nDCG@10
+to 0.8613; TÜFE alone regresses. See the
+[archived-routing evaluation](docs/verification/issue-79-abbreviation-routing-2026-11-19.md)
+for the per-query tradeoffs and inherited AI-review limitations.
+
+Set `TUIK_EMBEDDING_CACHE_DIR` when the indexer and server use different caches.
+Mapping schema 3 adds the vector field, so rebuild older indices once with `--full`.
+
 A full build paces TÜİK requests two seconds apart and can take an hour or more.
 The bounded alternate-listing passes recover overlapping portal pages only when
 the advertised total and dates stay unchanged and the unique-ID union is exact;
@@ -704,7 +895,9 @@ synonym default for the best matched-corpus nDCG@10 (0.7304) and pooled recall,
 with the built-in analyzer's better MRR explicitly recorded. The
 [v0.3.0 notes](docs/releases/v0.3.0.md) describe the prepared release; the
 [checklist](docs/RELEASE_0.3.0.md) tracks reviewed promotion and publication.
-Hybrid search is a v0.4.0 stretch goal. Table/PDF content indexing (#22) is
+Optional hybrid lexical + semantic search (#21) is available for indices built with
+`--embeddings`; see [the hybrid evaluation](docs/verification/issue-21-hybrid-search-2026-11-05.md).
+Table/PDF content indexing (#22) is
 available through `tuik-mcp-index --content` and `search_tuik(kind="table" |
 "document_chunk")`, and best-effort PDF tables (#8) through `read_tuik_document`.
 A PostgreSQL canonical catalog and DOCX ingestion are outside the

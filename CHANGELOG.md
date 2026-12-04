@@ -6,6 +6,217 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
+### Added
+
+- `build_tuik_report` with `docx: true` and the optional `docx-out` extra adds
+  an editable Word brief to the report bundle (#95). It has real heading
+  styles, editable paragraphs and tables with repeating header rows, numbered
+  captions, page headers and footers with page numbers, chart pictures beside
+  editable chart data, and a source list linked only to official hosts.
+  `docx_template` fills header and footer text from five fixed placeholders.
+  The brief is drawn from the saved `report.json` and read back before it is
+  returned.
+
+- `build_tuik_report` with `pptx: true` and the optional `pptx-out` extra adds
+  an editable 16:9 PowerPoint briefing to the report bundle (#93). It has
+  native text, tables and line/bar charts with embedded data, a source, period
+  and unit note on every analytical slide, and full citations in the speaker
+  notes. The deck is drawn from the saved `report.json` and read back before
+  it is returned.
+
+- `build_tuik_report(pdf=true)` saves a searchable vector PDF with source links,
+  report dates, tables and findings alongside the canonical evidence bundle.
+  PDF authoring uses the optional `pdf-out` extra (#94).
+
+- Saved reports include their reusable recipe. Refresh compares reviewed official
+  snapshots and links a revision ledger without overwriting the earlier bundle (#99).
+
+- `query_tuik_dimensions` adds an opt-in bounded DataBrowser pilot for six
+  audited dataflows. It exposes versioned dimension codelists and confirmed
+  coded selections with exact observation values and provenance (#105).
+
+- `chart_tuik_data` adds a reusable ChartSpec, SVG and vector PDF artifacts, and
+  horizontal/ranked bars, scatter and heatmaps. Enhanced charts include source
+  notes, accessible themes and alt text while preserving legacy PNG calls (#90).
+
+- `build_tuik_report` builds one validated, evidence-bound report (#91) for the
+  PowerPoint, PDF and Word renderers. Evidence resolves to published
+  observation IDs or deterministic calculation IDs. Findings get deterministic
+  Turkish or English sentences or carry host narrative whose numbers must be
+  bound by claims; changed values, signs, units, dates, periods, geographic
+  scope, number locales and unsupported comparisons are rejected or kept as a
+  marked draft. Latest release, latest observation, retrieval time and data
+  cutoff stay distinct.
+  Coverage gaps, adjustment differences and recipe notes become limitations.
+  The bundle holds `report.json`, an escaped `report.md`, `evidence.csv` and the
+  sources. Calculations now carry a deterministic `calculation_id`.
+
+- `calculate_tuik_series` computes auditable derived values from reviewed
+  observations (#89): absolute and percentage-point differences, percent
+  change, previous-period and same-period-previous-year matching by calendar
+  position, explicit trailing moving averages, min/max with every tie, and
+  rebasing to a declared common period. Results list their formula, input
+  observation IDs, output unit, half-to-even rounding and missing or undefined
+  reasons. Incompatible units, measures, adjustments, frequencies and index
+  bases are refused, and missing periods are never filled. `save=true` stores
+  `calculation.json`, which `tuik_mcp.calculations.recompute` reproduces, with
+  CSVs of inputs and results and the source file.
+- Four guided MCP prompts and text-only recipes cover current releases,
+  regional comparisons, trends and methodology audits. They make statistical
+  selections explicit and give a sourced fallback when charting or the
+  requested coverage is unavailable (#96).
+
+- `get_tuik_observations` returns versioned observations from six reviewed CSV
+  families and selected cells in three pinned XLS/XLSX releases. Values include
+  CSV records or worksheet addresses with merged-header anchors, periods, units,
+  geography and adjustment. The tool exposes period coverage and publication
+  metadata, holds housing sales for review, and binds continuation to the
+  snapshot, recipe version and selection (#87).
+- `export_tuik_workbook` delivers a snapshot-pinned Excel workbook with original
+  values, typed observations, materialized series summaries, source notes, and
+  an editable line chart for a complete single-series selection (#92).
+- [Hosted MCP pilot ADR](docs/adr/0006-hosted-mcp-pilot.md) records the
+  authenticated transport decision, isolation and operating budgets, and a
+  deterministic HTTP prototype using recorded TÜİK data (#102).
+- Optional [local hosted MCP pilot](docs/HOSTED_MCP.md) with Streamable HTTP,
+  OAuth introspection, isolated caller cursors and report files, and bounded
+  single-worker admission (#103).
+- `search_tuik(group_series=true)` folds the releases of a bulletin series (and
+  their metadata) into the best-matching release, reporting `series.collapsed`,
+  `series.releases` and `series.latest`; indexed bulletin/metadata results carry
+  `series_id`, and `series=<id>` lists one series (#78). On 1,913 reviewed pairs,
+  grouping raised series-collapsed nDCG@10 from 0.425 to 0.741 but lowered plain
+  nDCG@10 from 0.856 to 0.553, so it is opt-in under the pre-registered plan.
+  `evaluate_search.py collect-production` ranks a frozen corpus through the served
+  backend, and `score-ai --documents` reports series metrics. Hybrid top tens are
+  not identical across index builds; the report documents this.
+- [Source-table audit](docs/verification/issue-86/README.md) of 60 public TÜİK
+  files (#86). The default path traced 290 of 300 sampled observations.
+  The ten remaining observations traced offline in two CSVs above the default
+  download cap. The audit pins the sample and records workbook header, period
+  and unit gaps for normalized reporting. A supplemental held-out 2021 ADNKS
+  workbook traces seven population counts across six worksheets with an explicit
+  offline cap. The default cell cap still rejects the full workbook.
+- Report artifacts: `chart_tuik_data(save=true)` stores an immutable bundle with the
+  PNG, the plotted values as CSV, notes and the unchanged source file. A versioned
+  `manifest.json` pins each input's page, retrieval time, SHA-256 and selection, and
+  each file's MIME type, size and SHA-256. Files are MCP resource links read with
+  `resources/read`, or exported locally with `tuik-mcp-artifacts`. Storage is
+  server-owned and budgeted (total/file bytes, files, lifetime, concurrent jobs),
+  survives restarts and never follows caller paths or symlinks (#88).
+
+- `tuik-mcp-doctor` reports local installation/settings errors, optional extras,
+  prospective storage permissions and unverified model-cache state without
+  changing configuration or provisioning a model. Network reachability probes
+  require `--online`; their diagnostics redact URLs/credentials. Wheel/sdist
+  installation CI checks core/viz profiles, packaged resources and nine-tool
+  stdio discovery outside the checkout on Linux, macOS and Windows (#98).
+- Archived midterm report PDFs, editable LaTeX sources, original template
+  distribution notices and recorded verification under `output/pdf/`, with an
+  artifact index in `output/README.md`. The submitted PDF is the V2 revision.
+- Post-midterm competitive research and the evidence-backed institutional-output
+  roadmap (#84), with retained issue plans and GitHub dependency verification.
+  Downloaded third-party source snapshots and temporary render/build files remain
+  local working artifacts.
+- [Regional coverage audit](docs/adr/0007-regional-data-and-boundaries.md) verifies
+  the 81-province TÜİK crosswalk, audited annual indicators and boundary eligibility
+  for a future choropleth (#106).
+- Optional hybrid lexical + semantic search (#21, ADR 0005).
+  `tuik-mcp-index --embeddings` stores multilingual-e5-small vectors (`semantic`
+  extra, ONNX). `search_tuik` fuses the lexical query with filtered k-NN by
+  equal-weight RRF and reports `ranking`. On 1,689 reviewed pairs, nDCG@10 rose
+  from 0.694 to 0.852 and MRR@10 from 0.880 to 0.990.
+  - Abbreviation queries regress, and series-collapsed nDCG is unchanged.
+  - Dataset-only, file-content and deep-page searches stay lexical.
+  - The new grades come from a second, non-independent AI assessor.
+- `collect-index --variants` collects the hybrid evaluation systems.
+- [Sector benchmark protocol](docs/verification/issue-85/README.md) freezes
+  24 tasks with official rubrics and records the current MCP tool and artifact
+  baseline (#85).
+- `scripts/mcp_benchmark.py` runs the same prompts through Claude Code with the
+  TÜİK MCP, with web tools only and with no tools, and summarizes tool calls, costs
+  and which answer numbers occur in tool output. The
+  [2026-11-08 run](docs/verification/mcp-benchmark-2026-11-08.md) scored 10 / 8 / 2
+  of 10 on hard TÜİK questions (single runs, AI-graded).
+- `scripts/usage_perf.py` runs 32 usage checks over real MCP stdio and records
+  latency, response size and upstream requests per call. The
+  [2026-11-10 report](docs/verification/usage-performance-2026-11-10.md) has the
+  before and after numbers for the changes below.
+- [Dimensional data access audit](docs/adr/0008-dimensional-data-access.md) verifies
+  six bounded DataBrowser selections, compares exact export values and records
+  the key-free pilot decision (#104).
+
+- Add an opt-in MCP App for the audited monthly national unemployment series,
+  with adjustable filters, an accessible plot table and bundle-backed CSV (#101).
+- Add a local comparison for audited 2024 and 2025 province population counts,
+  with a separate national reference, İBBS crosswalk and artifact bundle (#107).
+
+### Changed
+
+- Document the office handoff pilot, including a reproducible Google Sheets
+  import and in-place update and the Google Slides chart conversion loss (#108).
+- Preserve occupied cells in the Sheets handoff, including blank-looking
+  formulas, and skip the remote write when the marker already matches (#108).
+
+- Dataset-filtered searches (`search_tuik(kind="dataset")`, `search_tuik_datasets`)
+  use hybrid ranking when the index has vectors (#80, ADR 0005 decision 10). On a
+  pre-registered, source-reviewed evaluation (1,887 pairs, one index build) the
+  served equal-weight hybrid with abbreviation routing raised dataset nDCG@10 from
+  0.655 to 0.690 and MRR@10 from 0.788 to 0.872; synonym, ASCII and typo queries
+  regress slightly. `evaluate_search.py collect-datasets` reproduces the rankings.
+
+- Retain existing PR review approvals after new commits on `develop` and `master`.
+  The required approval count, CI checks and conversation-resolution requirement
+  remain unchanged; the checked-in ruleset payloads match this policy.
+- Index mapping schema 3 adds the optional `embedding` vector field; rebuild older
+  indices once with `tuik-mcp-index --full`.
+- `get_tuik_data` pages read without `query` now share the 64 KiB output budget
+  (`TUIK_QUERY_MAX_OUTPUT_BYTES`). A page that would exceed it returns the rows that
+  fit, with `truncated: true` and a warning naming `query={}`. A default read of a
+  37-column workbook was 222 KB before.
+- Tool results are compact JSON instead of indented JSON (20–35 % fewer bytes for
+  row responses); `structuredContent` is unchanged and output budgets measure the
+  compact form. Tools no longer declare a generic output schema.
+- Hybrid search fetches highlights in a second, lexical request: warm searches take
+  about 33 ms instead of 180–300 ms. Rankings, totals and facets are unchanged;
+  multi-word synonyms are now highlighted as phrases, as in lexical mode.
+- Chart images are 256-colour palette PNGs, about a third of the previous size.
+- `inspect_tuik_data` reads the same parsed CSV snapshot as queries and charts: one
+  parse and one cached copy per file instead of two.
+- The User-Agent carries the installed package's major.minor version.
+
+### Fixed
+
+- Stop abandoned hosted HTTP calls and retain parse admission until in-flight
+  worker threads finish. Add a four-caller capacity replay (#103).
+- Pause hosted fetches to a failing TÜİK host with a paced recovery probe
+  and retain normal cache expiry during outages (#103).
+
+- Weekly live contracts accept bulletin dataflow links without the optional
+  databrowser `categories/` path, which TÜİK stopped sending in November 2026.
+  They check classification through the export catalog instead. The live MCP
+  workflow also expects `chart_tuik_data` in the tool list (#37).
+- Fail the weekly MCP smoke on tool inventory drift and record the mismatch
+  in its JSON report (#37).
+- Bare curated abbreviations (TÜFE, ÜFE, Yİ-ÜFE, GSYH, HİA, ADNKS, NACE) use
+  synonym-aware lexical ranking, with stable score/ID ordering and an explicit
+  reason, without loading the embedding model (#79). Replaying the unchanged
+  #21 pool restores abbreviation nDCG@10 from 0.8331 to 0.9110 and raises overall
+  nDCG@10 from 0.8516 to 0.8613; TÜFE individually regresses. The other 42 queries
+  retain their hybrid rankings. Existing AI grades are reused, with no new live
+  retrieval or independent human validation.
+- A bulletin number that does not exist returns `not_found` instead of
+  `malformed_response`.
+- A `search_tuik` theme filter that matches nothing adds a warning that themes match
+  a full `list_tuik_themes` name exactly.
+- Hybrid `search_tuik` no longer returns semantic neighbours for a query with no
+  lexical match. Gibberish such as `xqzvkj` returned 50 unrelated datasets; it now
+  returns no results and a warning. English-only queries such as
+  `unemployment rate` are affected in the same way. None of the 48 evaluation
+  queries changes (ADR 0005, decision 8).
+
 ## [0.3.0] - 2026-11-05
 
 ### Added
@@ -245,7 +456,8 @@ All notable changes to this project are documented here. The format follows
 - Offline test suite, opt-in live tests and `scripts/live_smoke.py`.
 - Dockerfile.
 
-[Unreleased]: https://github.com/ByRock010/TUIK-Data-MCP-Server/compare/v0.3.0...develop
+[Unreleased]: https://github.com/ByRock010/TUIK-Data-MCP-Server/compare/v0.4.0...develop
+[0.4.0]: https://github.com/ByRock010/TUIK-Data-MCP-Server/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ByRock010/TUIK-Data-MCP-Server/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ByRock010/TUIK-Data-MCP-Server/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ByRock010/TUIK-Data-MCP-Server/releases/tag/v0.1.0

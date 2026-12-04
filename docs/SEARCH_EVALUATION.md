@@ -6,6 +6,100 @@ Updated 2026-11-05 with the full-metadata comparison under the owner's adopted
 one AI assessment followed by a source-checked sequential review. The original
 independent human study remains available as an optional validation path.
 
+## Hybrid semantic search (#21)
+
+The [2026-11-05 hybrid report](verification/issue-21-hybrid-search-2026-11-05.md)
+adds two pre-registered systems. Both fuse the production lexical query with k-NN
+over multilingual-e5-small vectors using weighted RRF: lexical-weighted 0.7/0.3 and
+equal 0.5/0.5. `collect-index --variants hybrid_rrf_lexical_weighted
+hybrid_rrf_equal` collects them on the same frozen corpus. This needs the
+`semantic` extra. The run records the embedding model, document/query vector
+digests and the exact production request.
+
+The enlarged pool has **1,689 pairs**: 1,390 inherited plus 299 new. A second
+AI model graded the new pairs and source-reviewed them against 742 live
+identities, with 9 documented revisions. Results on that pool:
+
+| System | nDCG@10 | MRR@10 | Pooled Recall@10 |
+| --- | ---: | ---: | ---: |
+| Synonym default | 0.6944 | 0.8796 | 0.3387 |
+| Hybrid 0.7/0.3 | 0.7898 | 0.9578 | 0.3595 |
+| Hybrid equal (new default) | 0.8516 | 0.9896 | 0.3653 |
+
+In that original comparison, abbreviation queries regress (0.911 → 0.833).
+The #79 routing amendment below addresses this regression. Series-collapsed nDCG@10 is
+unchanged (0.4575 vs 0.4526), so the gain is precision within already relevant
+series, not new series. Dataset-filtered search was not measured here; #80 below
+measures it and adopts hybrid ranking. The same ADR 0004 limitations apply, plus a
+second, non-independent AI assessor for the new pairs.
+
+## Abbreviation routing (#79, 2026-11-19)
+
+The [fixed candidate plan](verification/issue-79-abbreviation-plan-2026-11-19.md)
+routes whole curated abbreviations to synonym-aware lexical ranking before loading
+the embedding model. Contextual queries remain hybrid. The
+[report](verification/issue-79-abbreviation-routing-2026-11-19.md) replays the
+production planner against the archived #21 rankings, verifying matching corpora,
+analysis, mappings and ranking requests. It reuses all 1,689 reviewed pairs and
+passes `score-ai --require-reviewed` without adding or changing a grade.
+
+| System | Overall nDCG@10 | Abbreviation nDCG@10 | MRR@10 | Pooled Recall@10 |
+| --- | ---: | ---: | ---: | ---: |
+| Original equal-weight hybrid | 0.8516 | 0.8331 | 0.9896 | 0.3653 |
+| Hybrid with bare-abbreviation lexical routing | **0.8613** | **0.9110** | **1.0000** | **0.3704** |
+
+Both #79 thresholds pass (abbreviation ≥0.911, overall ≥0.8516), with zero
+unjudged returned slots. HİA improves from 0.3564 to 0.7789 and ADNKS from 0.7889
+to 1.0000; TÜFE drops from 0.8533 to 0.6873. The other 42 rankings are unchanged.
+This is a deterministic archived-routing replay, not a fresh retrieval or new live
+source review. The inherited, dependent AI grades and known historical pool do
+not establish held-out generalization or independent human validation. NACE and
+spelling variants are covered by routing tests, not this six-query relevance set.
+
+## Bulletin-series grouping (#78, 2026-11-19)
+
+The [fixed plan](verification/issue-78-series-grouping-plan-2026-11-19.md) set the
+candidate, window and thresholds before implementation. The
+[report](verification/issue-78-series-grouping-2026-11-19.md) collects grouped and
+ungrouped rankings through the production `OpenSearchBackend.search` path
+(`collect-production`) from one disposable index of the frozen corpus. The pool grows
+to **1,913 pairs** (224 new, graded and source-reviewed by Claude under ADR 0004,
+one revision). `score-ai --documents` adds series-collapsed nDCG@10 and repeated-series slots.
+
+| System | Plain nDCG@10 | Series-collapsed nDCG@10 | Repeated slots | MRR@10 |
+| --- | ---: | ---: | ---: | ---: |
+| Multi-field + synonyms (v0.3.0) | 0.6918 | 0.4293 | 252 | 0.8796 |
+| Production, ungrouped | 0.8560 | 0.4251 | 330 | 1.0000 |
+| Production, grouped | 0.5529 | **0.7407** | **0** | 1.0000 |
+
+**Rubric decision.** Grades stay per document: a historical release is as relevant as
+its series. Whether releases are separate answers depends on the task, so both
+metrics are reported. Grouping passes the diversity criteria but fails the fixed
+plain-nDCG floor (≥ v0.3.0 default), so it ships as `group_series=true`, not as the
+default. Hybrid top tens also differ between index builds (9/48 identical to the
+#79 archive), so comparisons use one build.
+
+## Dataset-filtered hybrid ranking (#80, 2026-11-19)
+
+The [fixed plan](verification/issue-80-dataset-hybrid-plan-2026-11-19.md) and
+[report](verification/issue-80-dataset-hybrid-2026-11-19.md) rank the frozen corpus with
+the dataset filter inside every query (`collect-datasets`, one index build for all
+systems). The pool grows to **1,887 pairs** (198 new; 34 reuse the same assessor's #78
+source-reviewed grades), source-reviewed against 788 live identities with no revisions.
+Scores use dataset grades only (`by_resource_type.dataset`).
+
+| System | Dataset nDCG@10 | MRR@10 | Pooled Recall@10 |
+| --- | ---: | ---: | ---: |
+| Lexical (previous behaviour) | 0.6549 | 0.7880 | 0.6558 |
+| Hybrid 0.7/0.3 | 0.7138 | 0.8771 | 0.7491 |
+| Hybrid equal | 0.6854 | 0.8715 | 0.7289 |
+| Hybrid equal + abbreviation routing (served) | **0.6898** | **0.8715** | **0.7334** |
+
+The served combination passes the fixed rule (higher nDCG@10, MRR@10 not lower by
+more than 0.05), so dataset-filtered searches are now hybrid. Synonym (0.746 → 0.735),
+ASCII (0.564 → 0.503) and typo (0.586 → 0.558) categories regress; exact,
+multi-concept and regional queries gain most.
+
 ## Full-metadata comparison (#20)
 
 The [2026-11-05 report](verification/issue-20-full-corpus-2026-11-05.md) freezes

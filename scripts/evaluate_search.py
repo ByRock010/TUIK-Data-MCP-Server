@@ -12,6 +12,7 @@ import json
 import math
 import re
 import subprocess
+import sys
 from collections import Counter
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -21,9 +22,20 @@ from uuid import uuid4
 from tuik_mcp.clients.base import HttpClient
 from tuik_mcp.config import Settings
 from tuik_mcp.models.dataset import TuikResource
-from tuik_mcp.search.backend import OpenSearchBackend, SearchFilters, build_query
+from tuik_mcp.search.backend import (
+    GROUP_WINDOW,
+    HYBRID_DEPTH,
+    HYBRID_RANK_CONSTANT,
+    HYBRID_WEIGHTS,
+    OpenSearchBackend,
+    SearchFilters,
+    build_hybrid_query,
+    build_query,
+    is_statistical_abbreviation,
+)
 from tuik_mcp.search.crawl import atomic_write
 from tuik_mcp.search.documents import IndexDocument
+from tuik_mcp.search.embeddings import DOCUMENT_CHARS, MODEL, Embedder, document_text, embeddable
 from tuik_mcp.search.indexer import IndexerError, OpenSearchStore, prepare
 from tuik_mcp.search.schema import index_definition
 from tuik_mcp.services.catalog import CatalogService
@@ -329,15 +341,58 @@ def graded_metrics(hits, grades):
     }
 
 
+def series_collapsed_metrics(hits, grades, series):
+    """Only a series' first document keeps its gain; the ideal takes each series once (#78).
+
+    `series` maps bulletin/metadata IDs to their series key; other IDs are their own.
+    """
+    best = {}
+    for doc_id, grade in grades.items():
+        if grade is not None:
+            key = series.get(doc_id, doc_id)
+            best[key] = max(best.get(key, 0), grade)
+    ideal = sorted(best.values(), reverse=True)[:10]
+    seen, gains, repeated = set(), [], 0
+    for hit in hits[:10]:
+        key = series.get(hit["id"], hit["id"])
+        if key in seen:
+            gains.append(0)
+            repeated += 1
+        else:
+            seen.add(key)
+            gains.append(grades.get(hit["id"]) or 0)
+
+    def dcg(values):
+        return sum((2**g - 1) / math.log2(i + 2) for i, g in enumerate(values))
+
+    return {
+        "series_collapsed_ndcg_at_10": dcg(gains) / dcg(ideal) if dcg(ideal) else 0.0,
+        "repeated_series_slots": repeated,
+    }
+
+
+def series_map(documents):
+    """Series keys of bulletins and their metadata in a frozen corpus."""
+    return {
+        d.id: d.series_id for d in documents if d.kind in ("bulletin", "metadata") and d.series_id
+    }
+
+
 def aggregate(rows):
     returned = sum(r["returned"] for r in rows)
-    return {
+    report = {
         "queries": len(rows),
         **{k: sum(r[k] for r in rows) / len(rows) for k in ("ndcg_at_10", "mrr", "recall_at_10")},
         "returned": returned,
         "unjudged_share": sum(r["unjudged"] for r in rows) / returned if returned else None,
         "queries_without_judged_relevant": sum(r["no_judged_relevant"] for r in rows),
     }
+    if rows and "series_collapsed_ndcg_at_10" in rows[0]:
+        report["series_collapsed_ndcg_at_10"] = sum(
+            r["series_collapsed_ndcg_at_10"] for r in rows
+        ) / len(rows)
+        report["repeated_series_slots"] = sum(r["repeated_series_slots"] for r in rows)
+    return report
 
 
 def score(suite, runs):
@@ -362,10 +417,13 @@ def score(suite, runs):
     return report
 
 
-def system_metrics(pooled, runs, grades):
+def system_metrics(pooled, runs, grades, series=None):
     systems = {}
     documents = pooled["documents"]
     for run in runs:
+        # A run collected under a kind filter cannot return other kinds, so its
+        # ideal (overall and per category) uses only those kinds' grades (#80).
+        allowed = ((run.get("settings") or {}).get("filters") or {}).get("kinds")
         for name, system in run["systems"].items():
             if name in systems:
                 raise ValueError(f"Duplicate system name: {name}; use distinct names for variants")
@@ -376,10 +434,13 @@ def system_metrics(pooled, runs, grades):
                 judgments = {
                     key: value
                     for key, value in grades[qid].items()
-                    if eligible is None or key in eligible
+                    if (eligible is None or key in eligible)
+                    and (not allowed or documents[key]["resource_type"] in allowed)
                 }
                 hits = system["results"][qid][:10]
                 row = graded_metrics(hits, judgments)
+                if series is not None:
+                    row |= series_collapsed_metrics(hits, judgments, series)
                 rows.append(row)
                 categories.setdefault(query["category"], []).append(row)
                 # Filter the original top ten; do not backfill ranks from lower results.
@@ -508,8 +569,12 @@ def validate_ai_review(pooled, assessment, review, evidence):
     return dict(counts), len(changed)
 
 
-def score_ai(suite, runs, assessment, review=None, evidence=None):
-    """Score one explicitly identified AI assessor without manufacturing judge pairs."""
+def score_ai(suite, runs, assessment, review=None, evidence=None, series=None):
+    """Score one explicitly identified AI assessor without manufacturing judge pairs.
+
+    With `series` (from a frozen corpus), also report series-collapsed nDCG@10 and
+    repeated-series slots (#78).
+    """
     pooled = pool(suite, runs)
     if assessment.get("assessment_type") != "single_model_ai_preliminary":
         raise ValueError("Expected a single_model_ai_preliminary assessment")
@@ -542,11 +607,18 @@ def score_ai(suite, runs, assessment, review=None, evidence=None):
             "agreement": None,
             "reason": "Single AI assessor; no independent human judge pairs",
         },
-        "systems": system_metrics(pooled, runs, grades),
+        "systems": system_metrics(pooled, runs, grades, series),
     }
+    if series is not None:
+        report["series_metric"] = (
+            "Series-collapsed nDCG@10: within each top ten only the first document of a "
+            "bulletin series (bulletin and metadata share series_id) keeps its gain; the "
+            "ideal takes each series' best grade once. repeated_series_slots counts the "
+            "top-ten slots that repeat an already shown series."
+        )
     if review is not None:
         # Apply the same completeness, scope and grade checks to the second pass.
-        second = score_ai(suite, runs, review)
+        second = score_ai(suite, runs, review, series=series)
         counts, changed = validate_ai_review(pooled, assessment, review, evidence or {})
         report.update(
             status="ai_reviewed",
@@ -695,10 +767,21 @@ async def collect(suite, output, resume=False, *, documents=None):
 
 
 INDEX_VARIANTS = ("builtin_turkish", "multi_field", "multi_field_synonyms")
+# Production analysis plus k-NN over multilingual-e5-small vectors, fused by weighted
+# RRF (#21). Weights are (lexical, semantic); fixed before any new grades were made.
+HYBRID_VARIANTS = {
+    "hybrid_rrf_lexical_weighted": (0.7, 0.3),
+    "hybrid_rrf_equal": (0.5, 0.5),
+}
+ALL_VARIANTS = INDEX_VARIANTS + tuple(HYBRID_VARIANTS)
 
 
-def variant_definition(variant):
+def variant_definition(variant, embedding_model=None):
     """Keep the corpus and mapping fixed; ablate only the text analysis."""
+    if variant in HYBRID_VARIANTS:
+        if embedding_model is None:
+            raise ValueError("Hybrid variants require an embedding model")
+        return index_definition(embedding_model)
     if variant not in INDEX_VARIANTS:
         raise ValueError(f"Unknown evaluation variant: {variant}")
     definition = index_definition()
@@ -717,7 +800,14 @@ def variant_definition(variant):
     return definition
 
 
-def variant_query(variant, text):
+def variant_query(variant, text, vector=None):
+    if variant in HYBRID_VARIANTS:
+        if vector is None:
+            raise ValueError("Hybrid variants require a query vector")
+        # The production request; hybrid queries cannot add an ID tie-breaker sort.
+        return build_hybrid_query(
+            text, SearchFilters(), 10, 0, vector, weights=HYBRID_VARIANTS[variant]
+        )
     if variant not in INDEX_VARIANTS:
         raise ValueError(f"Unknown evaluation variant: {variant}")
     body = deepcopy(build_query(text, SearchFilters(), 10))
@@ -738,9 +828,121 @@ def load_documents(path):
         return [IndexDocument.model_validate_json(line) for line in source if line.strip()]
 
 
-async def collect_index(suite, documents, output, url, *, store=None):
+def vector_digest(vectors):
+    return hashlib.sha256(json.dumps(vectors, separators=(",", ":")).encode()).hexdigest()
+
+
+async def route_abbreviations(suite, lexical_run, hybrid_run):
+    """Replay production routing over frozen rankings, without retrieval or new grades.
+
+    A placeholder vector exercises the planner only; it is never sent to a cluster.
+    Ranking-defining requests, analysis and corpus identity must match the archives.
+    """
+    validate_suite(suite)
+    for run in (lexical_run, hybrid_run):
+        validate_run(run, suite)
+    fingerprint = lexical_run.get("corpus_sha256")
+    if not fingerprint or fingerprint != hybrid_run.get("corpus_sha256"):
+        raise ValueError("Routing replay requires matching corpus fingerprints")
+    if not lexical_run.get("engine") or lexical_run["engine"] != hybrid_run.get("engine"):
+        raise ValueError("Routing replay requires the same recorded search engine")
+    names = ("multi_field_synonyms", "hybrid_rrf_equal")
+    sources = {
+        name: run["systems"][name]
+        for name, run in zip(names, (lexical_run, hybrid_run), strict=True)
+    }
+    lexical, hybrid = (sources[name] for name in names)
+    corpus_ids = lexical.get("corpus_ids")
+    if not corpus_ids or corpus_ids != hybrid.get("corpus_ids"):
+        raise ValueError("Routing replay requires identical nonempty corpus IDs")
+    if not lexical.get("corpus") or lexical["corpus"] != hybrid.get("corpus"):
+        raise ValueError("Routing replay requires the same declared corpus")
+    current = index_definition(MODEL)
+
+    def rank_fields(body):
+        return {
+            key: body[key]
+            for key in ("query", "sort", "from", "size", "search_pipeline")
+            if key in body
+        }
+
+    for name, system in sources.items():
+        definition = system["definition"]
+        if definition["settings"]["analysis"] != current["settings"]["analysis"]:
+            raise ValueError("Archived analysis differs from production")
+        for field in ("title", "description", "body", "kind", "theme", "id", "publication_date"):
+            if (
+                definition["mappings"]["properties"][field]
+                != current["mappings"]["properties"][field]
+            ):
+                raise ValueError(f"Archived ranking mapping differs for {field}")
+        template = variant_query(name, "__QUERY__", ["__QUERY_VECTOR__"])
+        if rank_fields(system["query_template"]) != rank_fields(template):
+            raise ValueError("Archived ranking request differs from production")
+    if hybrid["definition"]["mappings"]["_meta"].get("embedding_model") != MODEL:
+        raise ValueError("Archived embedding model differs from production")
+
+    class ReplayEmbedder:
+        model = MODEL
+
+        def query(self, text):
+            return [0.0]  # Placeholder for request comparison, never a retrieval vector.
+
+    class ReplayStore:
+        async def meta(self, alias):
+            return {alias: {"embedding_model": MODEL}}
+
+    planner = OpenSearchBackend(ReplayStore(), "archived-routing-only", ReplayEmbedder())
+    routed = {
+        "corpus": lexical["corpus"],
+        "corpus_ids": corpus_ids,
+        "results": {},
+        "scores": {},
+        "routing": {},
+    }
+    for query in suite["queries"]:
+        qid, text = query["id"], query["text"]
+        body, warnings = await planner.plan(text, SearchFilters(), 10, 0)
+        name = "hybrid_rrf_equal" if "hybrid" in body["query"] else "multi_field_synonyms"
+        if rank_fields(body) != rank_fields(variant_query(name, text, [0.0])):
+            raise ValueError(f"Production routing changed the archived ranking request for {qid}")
+        if name == "hybrid_rrf_equal" and not lexical["results"][qid]:
+            raise ValueError(f"Cannot replay the lexical-evidence guard for {qid}")
+        source = sources[name]
+        routed["results"][qid] = deepcopy(source["results"][qid])
+        routed["scores"][qid] = deepcopy(source["scores"][qid])
+        routed["routing"][qid] = {"source_system": name, "warnings": warnings}
+    report = {
+        "version": 1,
+        "status": "ok",
+        "method": "archived_routing_replay",
+        "replayed_at": datetime.now(UTC).isoformat(),
+        "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+        "collector_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "corpus_sha256": fingerprint,
+        "engine": lexical_run["engine"],
+        "queries": lexical_run["queries"],
+        "systems": {"hybrid_abbreviation_lexical": routed},
+        "limitations": "Reuses historical rankings and reviewed grades; no fresh retrieval, "
+        "embeddings, source review or independent human validation.",
+    }
+    validate_run(report, suite)
+    return report
+
+
+async def collect_index(
+    suite, documents, output, url, *, store=None, variants=INDEX_VARIANTS, embedder=None
+):
     """Collect comparable top tens without a live crawl or production alias writes."""
     validate_suite(suite)
+    if not variants or len(set(variants)) != len(variants):
+        raise ValueError("Select distinct evaluation variants")
+    unknown = set(variants) - set(ALL_VARIANTS)
+    if unknown:
+        raise ValueError(f"Unknown evaluation variant(s): {sorted(unknown)}")
+    hybrid = [variant for variant in variants if variant in HYBRID_VARIANTS]
+    if hybrid and embedder is None:
+        raise ValueError("Hybrid variants require an embedder (install the semantic extra)")
     stamp = datetime.now(UTC)
     documents = list(documents)
     payloads, kinds = prepare(documents, stamp)
@@ -759,33 +961,75 @@ async def collect_index(suite, documents, output, url, *, store=None):
         "cleanup": {},
         "errors": {},
     }
+    vectors, query_vectors = None, {}
     own_store = store is None
     store = store or OpenSearchStore(url)
     try:
         report["engine"] = (await store._request("GET", "")).json()["version"]
-        for variant in INDEX_VARIANTS:
+        if hybrid:
+            started = datetime.now(UTC)
+            targets = [payload for payload in payloads if embeddable(payload)]
+            vectors = await asyncio.to_thread(
+                embedder.documents, [document_text(payload) for payload in targets]
+            )
+            vectors = dict(zip((payload["id"] for payload in targets), vectors, strict=True))
+            for query in suite["queries"]:
+                query_vectors[query["id"]] = await asyncio.to_thread(embedder.query, query["text"])
+            report["embeddings"] = {
+                "model": embedder.model,
+                "dimension": embedder.dimension,
+                "document_chars": DOCUMENT_CHARS,
+                "documents": len(vectors),
+                "documents_sha256": vector_digest([vectors[key] for key in sorted(vectors)]),
+                "queries_sha256": vector_digest(
+                    [query_vectors[key] for key in sorted(query_vectors)]
+                ),
+                "seconds": round((datetime.now(UTC) - started).total_seconds(), 3),
+                "fusion": {"depth": HYBRID_DEPTH, "rank_constant": HYBRID_RANK_CONSTANT},
+            }
+        for variant in variants:
             name = "tuik-evaluation-" + uuid4().hex
-            definition = variant_definition(variant)
+            is_hybrid = variant in HYBRID_VARIANTS
+            definition = variant_definition(variant, embedder.model if is_hybrid else None)
             system = report["systems"][variant] = {
                 "corpus": "frozen_metadata_snapshot",
                 "corpus_ids": corpus_ids,
                 "index": name,
                 "definition": definition,
-                "query_template": variant_query(variant, "__QUERY__"),
+                "query_template": variant_query(
+                    variant, "__QUERY__", ["__QUERY_VECTOR__"] if is_hybrid else None
+                ),
                 "results": {},
                 "scores": {},
             }
+            loaded = (
+                [
+                    {**payload, "embedding": vectors[payload["id"]]}
+                    if payload["id"] in vectors
+                    else payload
+                    for payload in payloads
+                ]
+                if is_hybrid
+                else payloads
+            )
             created = False
             try:
                 await store._request("PUT", name, json=definition)
                 created = True
-                if failures := await store.bulk(name, payloads):
+                if failures := await store.bulk(name, loaded):
                     raise IndexerError("Evaluation documents were rejected", failures)
                 await store.refresh(name)
                 if await store.count(name) != len(payloads):
                     raise IndexerError("Evaluation index count does not match the frozen corpus")
                 for query in suite["queries"]:
-                    response = await store.query(name, variant_query(variant, query["text"]))
+                    response = await store.query(
+                        name,
+                        variant_query(
+                            variant,
+                            query["text"],
+                            query_vectors.get(query["id"]) if is_hybrid else None,
+                        ),
+                    )
                     if response.get("timed_out") or response.get("_shards", {}).get("failed"):
                         raise IndexerError("Incomplete evaluation search response")
                     hits = response["hits"]
@@ -828,11 +1072,338 @@ async def collect_index(suite, documents, output, url, *, store=None):
     return 0 if report["status"] == "ok" else 1
 
 
+# Production search paths over one disposable hybrid index (#78): name -> group flag.
+PRODUCTION_SYSTEMS = {"production_grouped": True, "production_ungrouped": False}
+
+
+async def collect_production(suite, documents, output, url, *, embedder, store=None):
+    """Rank the frozen corpus through the served OpenSearchBackend.search code path.
+
+    One disposable index holds the corpus with the configured model's vectors. Every
+    query runs unfiltered, limit 10, offset 0, through the production planner
+    (abbreviation routing, hybrid fusion, grouping), so the evaluated ranking is the
+    served one. Nothing touches a production alias.
+    """
+    validate_suite(suite)
+    stamp = datetime.now(UTC)
+    documents = list(documents)
+    payloads, kinds = prepare(documents, stamp)
+    originals = {document.id: document.model_dump(mode="json") for document in documents}
+    corpus_ids = sorted(document["id"] for document in payloads)
+    name = "tuik-evaluation-" + uuid4().hex
+    definition = index_definition(embedder.model)
+    report = {
+        "version": 1,
+        "status": "running",
+        "method": "production_backend_search",
+        "collected_at": stamp.isoformat(),
+        "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+        "collector_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "backend_sha256": hashlib.sha256(
+            Path(sys.modules[OpenSearchBackend.__module__].__file__).read_bytes()
+        ).hexdigest(),
+        "corpus_sha256": corpus_fingerprint(documents),
+        "counts": dict(kinds),
+        "queries": {q["id"]: q["text"] for q in suite["queries"]},
+        "settings": {
+            "group_window": GROUP_WINDOW,
+            "hybrid_depth": HYBRID_DEPTH,
+            "rank_constant": HYBRID_RANK_CONSTANT,
+            "weights": list(HYBRID_WEIGHTS),
+            "limit": 10,
+            "offset": 0,
+            "filters": SearchFilters().model_dump(mode="json"),
+        },
+        "systems": {},
+        "cleanup": {},
+        "errors": {},
+    }
+    own_store = store is None
+    store = store or OpenSearchStore(url)
+    created = False
+    try:
+        report["engine"] = (await store._request("GET", "")).json()["version"]
+        started = datetime.now(UTC)
+        targets = [payload for payload in payloads if embeddable(payload)]
+        vectors = await asyncio.to_thread(
+            embedder.documents, [document_text(payload) for payload in targets]
+        )
+        vectors = dict(zip((payload["id"] for payload in targets), vectors, strict=True))
+        report["embeddings"] = {
+            "model": embedder.model,
+            "dimension": embedder.dimension,
+            "document_chars": DOCUMENT_CHARS,
+            "documents": len(vectors),
+            "documents_sha256": vector_digest([vectors[key] for key in sorted(vectors)]),
+            "seconds": round((datetime.now(UTC) - started).total_seconds(), 3),
+        }
+        loaded = [
+            {**payload, "embedding": vectors[payload["id"]]}
+            if payload["id"] in vectors
+            else payload
+            for payload in payloads
+        ]
+        await store._request("PUT", name, json=definition)
+        created = True
+        if failures := await store.bulk(name, loaded):
+            raise IndexerError("Evaluation documents were rejected", failures)
+        await store.refresh(name)
+        if await store.count(name) != len(payloads):
+            raise IndexerError("Evaluation index count does not match the frozen corpus")
+        backend = OpenSearchBackend(store, name, embedder)
+        for system_name, group in PRODUCTION_SYSTEMS.items():
+            system = report["systems"][system_name] = {
+                "corpus": "frozen_metadata_snapshot",
+                "corpus_ids": corpus_ids,
+                "index": name,
+                "definition": definition,
+                "group": group,
+                "results": {},
+                "scores": {},
+                "routing": {},
+                "series": {},
+            }
+            for query in suite["queries"]:
+                hits = await backend.search(query["text"], SearchFilters(), 10, 0, group)
+                if hits.backend != "opensearch" or hits.total is None:
+                    raise IndexerError(f"Unexpected search response for {query['id']}")
+                system["results"][query["id"]] = [
+                    {
+                        "id": stable_id(hit.id),
+                        "title": hit.title,
+                        "resource_type": hit.kind,
+                        "source_url": hit.source_url,
+                        "description": originals[hit.id].get("description"),
+                        "theme": hit.theme,
+                        "publication_date": hit.publication_date,
+                    }
+                    for hit in hits.hits
+                ]
+                system["scores"][query["id"]] = [hit.score for hit in hits.hits]
+                system["routing"][query["id"]] = {
+                    "ranking": hits.ranking,
+                    "warnings": hits.warnings,
+                    "total": hits.total,
+                }
+                system["series"][query["id"]] = [
+                    {
+                        "series_id": hit.series_id,
+                        **(hit.series.model_dump(mode="json") if hit.series else {}),
+                    }
+                    for hit in hits.hits
+                ]
+            write_json(output, report)
+        report["status"] = "ok"
+        validate_run(report, suite)
+    except Exception as exc:
+        report["status"] = "error"
+        report["errors"]["collection"] = {"type": type(exc).__name__, "message": str(exc)}
+    finally:
+        report["finished_at"] = datetime.now(UTC).isoformat()
+        try:
+            if created:
+                try:
+                    await store.delete(name)
+                    report["cleanup"][name] = "deleted"
+                except Exception as exc:
+                    # Keep the rankings for diagnosis, but a run that leaves its
+                    # disposable index on the cluster is not a successful collection.
+                    report["cleanup"][name] = str(exc)
+                    report["status"] = "error"
+                    report["errors"]["cleanup"] = {
+                        "type": type(exc).__name__,
+                        "message": f"Disposable index {name} was not deleted: {exc}",
+                    }
+            if own_store:
+                await store.close()
+        finally:
+            write_json(output, report)
+    return 0 if report["status"] == "ok" else 1
+
+
+# Dataset-filtered systems (#80): name -> hybrid weights, or None for the served
+# lexical search. "dataset_hybrid_routed" combines lexical and equal per query.
+DATASET_SYSTEMS = {
+    "dataset_lexical": None,
+    "dataset_hybrid_rrf_lexical_weighted": (0.7, 0.3),
+    "dataset_hybrid_rrf_equal": (0.5, 0.5),
+}
+
+
+async def collect_datasets(suite, documents, output, url, *, embedder, store=None):
+    """Rank the frozen corpus with the dataset filter inside every query (#80).
+
+    One disposable index with the configured model's vectors serves every system, so
+    hybrid rankings are not confounded by index-build differences. The lexical
+    system is OpenSearchBackend.search without an embedder (the pre-#80 served
+    dataset path); hybrid systems use the production
+    request and execution (lexical-evidence guard, highlights) with the filter in
+    both subqueries. The routed system is what production would serve if datasets
+    left LEXICAL_ONLY_KINDS: bare abbreviations lexical, everything else equal RRF.
+    """
+    validate_suite(suite)
+    filters = SearchFilters(kinds=["dataset"])
+    stamp = datetime.now(UTC)
+    documents = list(documents)
+    payloads, kinds = prepare(documents, stamp)
+    originals = {document.id: document.model_dump(mode="json") for document in documents}
+    # Every system is filtered to datasets, so only datasets are eligible: the
+    # overall and per-category ideals then use dataset grades alone (#80 review).
+    corpus_ids = sorted(document["id"] for document in payloads if document["kind"] == "dataset")
+    name = "tuik-evaluation-" + uuid4().hex
+    definition = index_definition(embedder.model)
+    report = {
+        "version": 1,
+        "status": "running",
+        "method": "dataset_filtered_production_requests",
+        "collected_at": stamp.isoformat(),
+        "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+        "collector_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "corpus_sha256": corpus_fingerprint(documents),
+        "counts": dict(kinds),
+        "queries": {q["id"]: q["text"] for q in suite["queries"]},
+        "settings": {
+            "filters": filters.model_dump(mode="json"),
+            "limit": 10,
+            "offset": 0,
+            "hybrid_depth": HYBRID_DEPTH,
+            "rank_constant": HYBRID_RANK_CONSTANT,
+            "weights": {k: v for k, v in DATASET_SYSTEMS.items() if v},
+        },
+        "systems": {},
+        "cleanup": {},
+        "errors": {},
+    }
+    own_store = store is None
+    store = store or OpenSearchStore(url)
+    created = False
+
+    def record(hits):
+        return [
+            {
+                "id": stable_id(hit.id),
+                "title": hit.title,
+                "resource_type": hit.kind,
+                "source_url": hit.source_url,
+                "description": originals[hit.id].get("description"),
+                "theme": hit.theme,
+                "publication_date": hit.publication_date,
+            }
+            for hit in hits.hits
+        ]
+
+    try:
+        report["engine"] = (await store._request("GET", "")).json()["version"]
+        started = datetime.now(UTC)
+        targets = [payload for payload in payloads if embeddable(payload)]
+        vectors = await asyncio.to_thread(
+            embedder.documents, [document_text(payload) for payload in targets]
+        )
+        vectors = dict(zip((payload["id"] for payload in targets), vectors, strict=True))
+        report["embeddings"] = {
+            "model": embedder.model,
+            "dimension": embedder.dimension,
+            "document_chars": DOCUMENT_CHARS,
+            "documents": len(vectors),
+            "documents_sha256": vector_digest([vectors[key] for key in sorted(vectors)]),
+            "seconds": round((datetime.now(UTC) - started).total_seconds(), 3),
+        }
+        loaded = [
+            {**payload, "embedding": vectors[payload["id"]]}
+            if payload["id"] in vectors
+            else payload
+            for payload in payloads
+        ]
+        await store._request("PUT", name, json=definition)
+        created = True
+        if failures := await store.bulk(name, loaded):
+            raise IndexerError("Evaluation documents were rejected", failures)
+        await store.refresh(name)
+        if await store.count(name) != len(payloads):
+            raise IndexerError("Evaluation index count does not match the frozen corpus")
+        backend = OpenSearchBackend(store, name, embedder)
+        # The served lexical planner (abbreviation ordering included), without vectors.
+        lexical = OpenSearchBackend(store, name)
+        systems = report["systems"]
+        for system_name in (*DATASET_SYSTEMS, "dataset_hybrid_routed"):
+            systems[system_name] = {
+                "corpus": "frozen_metadata_snapshot",
+                "corpus_ids": corpus_ids,
+                "index": name,
+                "definition": definition,
+                "results": {},
+                "scores": {},
+                "routing": {},
+            }
+        for query in suite["queries"]:
+            qid, text = query["id"], query["text"]
+            vector = await asyncio.to_thread(embedder.query, text)
+            for system_name, weights in DATASET_SYSTEMS.items():
+                if weights is None:
+                    hits = await lexical.search(text, filters, 10, 0)
+                else:
+                    body = build_hybrid_query(text, filters, 10, 0, vector, weights=weights)
+                    hits = await backend.execute(text, body, (10, 0, False), "hybrid", [])
+                if hits.backend != "opensearch" or hits.total is None:
+                    raise IndexerError(f"Unexpected search response for {qid}")
+                system = systems[system_name]
+                system["results"][qid] = record(hits)
+                system["scores"][qid] = [hit.score for hit in hits.hits]
+                system["routing"][qid] = {"ranking": hits.ranking, "warnings": hits.warnings}
+            source = (
+                "dataset_lexical"
+                if is_statistical_abbreviation(text)
+                else "dataset_hybrid_rrf_equal"
+            )
+            routed = systems["dataset_hybrid_routed"]
+            routed["results"][qid] = deepcopy(systems[source]["results"][qid])
+            routed["scores"][qid] = deepcopy(systems[source]["scores"][qid])
+            routed["routing"][qid] = {"source_system": source}
+            write_json(output, report)
+        report["status"] = "ok"
+        validate_run(report, suite)
+    except Exception as exc:
+        report["status"] = "error"
+        report["errors"]["collection"] = {"type": type(exc).__name__, "message": str(exc)}
+    finally:
+        report["finished_at"] = datetime.now(UTC).isoformat()
+        try:
+            if created:
+                try:
+                    await store.delete(name)
+                    report["cleanup"][name] = "deleted"
+                except Exception as exc:
+                    # Keep the rankings for diagnosis, but a run that leaves its
+                    # disposable index on the cluster is not a successful collection.
+                    report["cleanup"][name] = str(exc)
+                    report["status"] = "error"
+                    report["errors"]["cleanup"] = {
+                        "type": type(exc).__name__,
+                        "message": f"Disposable index {name} was not deleted: {exc}",
+                    }
+            if own_store:
+                await store.close()
+        finally:
+            write_json(output, report)
+    return 0 if report["status"] == "ok" else 1
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "command",
-        choices=("collect", "collect-index", "pool", "judge", "merge", "score", "score-ai"),
+        choices=(
+            "collect",
+            "collect-index",
+            "collect-production",
+            "collect-datasets",
+            "route-abbreviations",
+            "pool",
+            "judge",
+            "merge",
+            "score",
+            "score-ai",
+        ),
     )
     parser.add_argument("--suite", type=Path, default=Path("tests/fixtures/search_eval.json"))
     parser.add_argument("--runs", type=Path, nargs="*", default=[])
@@ -861,6 +1432,13 @@ def main(argv=None):
     parser.add_argument("--documents", type=Path, help="Frozen crawler IndexDocument JSONL")
     parser.add_argument("--url", help="Disposable OpenSearch cluster for collect-index")
     parser.add_argument(
+        "--variants",
+        nargs="+",
+        choices=ALL_VARIANTS,
+        default=list(INDEX_VARIANTS),
+        help="collect-index systems (hybrid variants need the semantic extra)",
+    )
+    parser.add_argument(
         "--resume", action="store_true", help="Retry only missing collection results"
     )
     args = parser.parse_args(argv)
@@ -885,6 +1463,16 @@ def main(argv=None):
     if args.output.resolve() in {path.resolve() for path in inputs if path is not None}:
         parser.error("Output must not overwrite input evidence or judgment files")
     suite = validate_suite(read_json(args.suite))
+    if args.command == "route-abbreviations":
+        if len(args.runs) != 2 or args.resume:
+            parser.error("route-abbreviations requires lexical and hybrid --runs, without --resume")
+        report = asyncio.run(route_abbreviations(suite, *(read_json(path) for path in args.runs)))
+        report["inputs"] = [
+            {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+            for path in (args.suite, *args.runs)
+        ]
+        write_json(args.output, report)
+        return 0
     if args.command == "collect-index":
         if not args.documents or not args.url:
             parser.error("collect-index requires --documents and --url")
@@ -892,8 +1480,42 @@ def main(argv=None):
             parser.error("Output must not overwrite the suite or frozen documents")
         if args.resume:
             parser.error("collect-index rebuilds disposable indices; --resume is unsupported")
+        hybrid = any(variant in HYBRID_VARIANTS for variant in args.variants)
         return asyncio.run(
-            collect_index(suite, load_documents(args.documents), args.output, args.url)
+            collect_index(
+                suite,
+                load_documents(args.documents),
+                args.output,
+                args.url,
+                variants=tuple(args.variants),
+                embedder=Embedder(cache_dir=Settings.from_env().embedding_cache_dir)
+                if hybrid
+                else None,
+            )
+        )
+    if args.command == "collect-production":
+        if not args.documents or not args.url or args.resume:
+            parser.error("collect-production requires --documents and --url, without --resume")
+        return asyncio.run(
+            collect_production(
+                suite,
+                load_documents(args.documents),
+                args.output,
+                args.url,
+                embedder=Embedder(cache_dir=Settings.from_env().embedding_cache_dir),
+            )
+        )
+    if args.command == "collect-datasets":
+        if not args.documents or not args.url or args.resume:
+            parser.error("collect-datasets requires --documents and --url, without --resume")
+        return asyncio.run(
+            collect_datasets(
+                suite,
+                load_documents(args.documents),
+                args.output,
+                args.url,
+                embedder=Embedder(cache_dir=Settings.from_env().embedding_cache_dir),
+            )
         )
     if args.command == "collect":
         return asyncio.run(
@@ -942,6 +1564,7 @@ def main(argv=None):
             read_json(args.assessment),
             read_json(args.review) if args.review else None,
             read_json(args.evidence) if args.evidence else None,
+            series_map(load_documents(args.documents)) if args.documents else None,
         )
     else:
         report = pool(suite, runs) if args.command == "pool" else score(suite, runs)

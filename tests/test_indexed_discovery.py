@@ -57,7 +57,14 @@ async def test_discovery_filters_and_full_match_facets_preserve_provenance(catal
     requests = []
 
     def cluster(request):
-        requests.append(json.loads(request.content))
+        body = json.loads(request.content)
+        requests.append(body)
+        if "ids" in json.dumps(body["query"]):
+            # The grouped search's follow-up: highlights for the page (#78).
+            highlight = {"title": ["<em>İşgücü</em> İstatistikleri"]}
+            return httpx.Response(
+                200, json={"hits": {"hits": [{"_id": "press:57987", "highlight": highlight}]}}
+            )
         return httpx.Response(200, json=response())
 
     service.index = OpenSearchBackend(
@@ -87,6 +94,12 @@ async def test_discovery_filters_and_full_match_facets_preserve_provenance(catal
         assert result.facets.theme.counts == {"İstihdam": 6}
         assert result.facets.theme.truncated and result.facets.theme.count_error_upper_bound == 2
         assert not calls  # No live lookup of every hit, and no eager catalog dependency.
+        assert len(requests) == 1 and requests[0]["size"] == 1  # Grouping is opt-in (#78).
+        grouped = await service.discover("işsizliğin", limit=1, group_series=True)
+        assert grouped.results[0].id == "press:57987"
+        # Grouped: a document window, then highlights for the page.
+        assert requests[1]["size"] == 200 and "highlight" not in requests[1]
+        assert requests[2]["query"]["bool"]["filter"] == [{"ids": {"values": ["press:57987"]}}]
         assert requests[0]["query"]["bool"]["filter"] == [
             {"terms": {"kind": ["bulletin"]}},
             {"terms": {"theme": ["İstihdam"]}},
@@ -197,3 +210,24 @@ def test_date_ranges_and_bounded_facets():
     aggs = build_query("x", SearchFilters(), 1)["aggs"]
     assert aggs["kind"]["terms"] == {"field": "kind", "size": 5}
     assert aggs["theme"]["terms"] == {"field": "theme", "size": 50}
+
+
+async def test_theme_filter_without_results_says_how_themes_match(catalog):
+    service, _ = catalog
+    empty = response()
+    empty["hits"] = {"total": {"value": 0, "relation": "eq"}, "hits": []}
+    service.index = OpenSearchBackend(
+        OpenSearchStore(
+            "http://cluster",
+            transport=httpx.MockTransport(lambda _: httpx.Response(200, json=empty)),
+        ),
+        "fixture",
+    )
+    try:
+        wrong = await service.discover("nüfus", theme="nufus")
+        assert wrong.total == 0 and "list_tuik_themes" in wrong.warnings[-1]
+        assert "'nufus'" in wrong.warnings[-1]
+        plain = await service.discover("nüfus")
+        assert plain.total == 0 and plain.warnings == []
+    finally:
+        await service.close()

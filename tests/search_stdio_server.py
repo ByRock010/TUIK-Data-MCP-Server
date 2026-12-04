@@ -9,16 +9,26 @@ import httpx
 from tuik_mcp import server
 from tuik_mcp.clients.base import HttpClient
 from tuik_mcp.search.backend import OpenSearchBackend
+from tuik_mcp.search.embeddings import MODEL
 from tuik_mcp.search.indexer import OpenSearchStore
 from tuik_mcp.services.catalog import CatalogService
 
 FIXTURES = Path(__file__).parent / "fixtures"
 MODE = sys.argv[1]
 STAMP = "2026-11-02T09:00:00.000Z"
+SERIES = "series:press:57987"
 
 
 def upstream(request):
     path = request.url.path
+    if MODE == "databrowser" and request.url.host == "databrowser2.tuik.gov.tr":
+        folder = FIXTURES / "databrowser"
+        if path.endswith("/download/structure"):
+            return httpx.Response(200, content=(folder / "prices-dsd.json").read_bytes())
+        if path.endswith("/PartialCodelists/FREQ"):
+            return httpx.Response(200, json={"obsCount": 2})
+        if path.endswith("/download/csv"):
+            return httpx.Response(200, content=(folder / "prices-selected.csv").read_bytes())
     if path.endswith("/file/csv"):
         return httpx.Response(
             200,
@@ -60,14 +70,45 @@ def mock_cluster(request):
             "kind": "bulletin",
             "title": "İşgücü İstatistikleri",
             "source_url": "https://veriportali.tuik.gov.tr/tr/press/57987",
+            "series_id": SERIES,
+            "publication_date": "2026-10-15T10:00:00+03:00",
         },
         {
             "id": "press:57987:metadata",
             "kind": "metadata",
             "title": "İşgücü Metaveri",
             "source_url": "https://veriportali.tuik.gov.tr/tr/press/57987",
+            "series_id": SERIES,
         },
     ]
+    if "ids" in json.dumps(query["query"]):
+        # Follow-up of a grouped/hybrid search: highlights and series details (#78).
+        response = {
+            "hits": {
+                "hits": [
+                    {"_id": doc_id, "highlight": {"title": ["<em>İşgücü</em>"]}}
+                    for doc_id in query["query"]["bool"]["filter"][0]["ids"]["values"]
+                ]
+            }
+        }
+        if "aggs" in query:
+            latest = {k: sources[1][k] for k in ("id", "title", "publication_date", "source_url")}
+            response["aggregations"] = {
+                "series": {
+                    "releases": {
+                        "by_series": {
+                            "buckets": [
+                                {
+                                    "key": SERIES,
+                                    "doc_count": 1,
+                                    "latest": {"hits": {"hits": [{"_source": latest}]}},
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        return httpx.Response(200, json=response)
     return httpx.Response(
         200,
         json={
@@ -101,10 +142,18 @@ def mock_cluster(request):
 
 def fixture_service(http):
     service = CatalogService(http)
-    if MODE == "mock-index":
+    if MODE in {"mock-index", "mock-abbreviation"}:
+
+        class UnavailableEmbedder:
+            model = MODEL
+
+            def query(self, text):
+                raise AssertionError("An abbreviation must not load the model")
+
         service.index = OpenSearchBackend(
             OpenSearchStore("http://cluster", transport=httpx.MockTransport(mock_cluster)),
             "fixture",
+            embedder=UnavailableEmbedder() if MODE == "mock-abbreviation" else None,
         )
     elif MODE == "missing-index":
         service.index = OpenSearchBackend(

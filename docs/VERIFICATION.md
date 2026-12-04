@@ -1,5 +1,69 @@
 # Verification
 
+## v0.4.0 candidate — 2026-12-03
+
+The [offline candidate record](verification/v0.4.0-candidate-2026-12-03.md)
+covers package **0.4.0** from `develop` at `7915f8c`:
+- **Suite:** 1,113 offline tests passed, with Ruff and 28 Node policy tests
+  clean.
+- **Install:** clean wheel installs (core and `viz` on Python 3.12, all report
+  extras on Python 3.13) discover 15 tools, and the doctor reports `ok`.
+
+In the #150 review, the installed 0.4.0 wheel exposed 15 tools and passed all
+10 live TÜİK tests.
+
+### Live promotion verification — 2026-12-04
+
+The full MCP stdio smoke passed on `develop` at `e5d569f` (the #150 merge),
+using Python 3.14.0 and an installed 0.4.0 wheel whose 90 package files matched
+that commit byte for byte.
+
+```bash
+TUIK_MIN_INTERVAL_SECONDS=2 python scripts/live_smoke.py --output /tmp/v0.4.0-live-smoke.json
+```
+
+The report returned `status: ok` with 15 tools, all eight search probes,
+verified CSV and Excel data flows, and the publication PDF check. Pacing was
+2 seconds between requests and 6 seconds between downloads.
+
+## Usage checks and performance — 2026-11-10
+
+The [usage and performance report](verification/usage-performance-2026-11-10.md)
+runs 32 usage steps through real MCP stdio with `scripts/usage_perf.py`, on
+`develop` plus PR #81 and again with the fixes it led to. Medians of three runs:
+
+- **Checks:** 29 of 32 passed before, 32 of 32 after. The three failures were a
+  missing bulletin reported as `malformed_response`, a 222 KB default workbook
+  read, and a silent non-matching theme filter.
+- **Hybrid search:** warm latency fell from 177–306 ms to 33–34 ms by moving
+  highlights to a second lexical request. Rankings are unchanged.
+- **Response size:** 615,663 bytes over the 32 steps before, 340,189 after.
+- **Memory:** about 1 GB once the embedding model loads, 91 MB without semantic
+  search; unchanged.
+
+Offline tests: **757 passed**; **22 real OpenSearch 3.3.2 tests** passed. Numbers
+are from one machine with live TÜİK. The
+[run reports](verification/usage-performance-2026-11-10.json) are retained.
+
+## MCP vs web vs closed-book benchmark — 2026-11-08
+
+The [benchmark report](verification/mcp-benchmark-2026-11-08.md) asks
+`claude-opus-5-5` 10 hard TÜİK questions three times: with only the TÜİK MCP
+tools, with only web search and fetch, and with no tools. Answers were graded
+against ground truth taken from TÜİK's raw files and bulletins. The scores
+were **10 / 8 / 2** out of 10.
+
+- **MCP:** 44 tool calls with no errors. Every number in its answers is in its
+  tool output or is a labelled calculation.
+- **Web:** found headline figures through news sites but missed revised series.
+- **Closed-book:** in 2 of 10 sessions it wrote fake tool calls.
+
+These are single runs graded by a model of the same family, not independent
+human review. The MCP server ran from PR #81 (`2243c2e`) with the local hybrid
+index. The [evidence JSON](verification/mcp-benchmark-2026-11-08.json) and the
+[raw session streams](verification/mcp-benchmark-runs-2026-11-08.jsonl.gz) are
+retained.
+
 ## Final v0.3.0 candidate — 2026-11-05
 
 Versioned source `4cde23b` prepares package **0.3.0** on accepted `develop`
