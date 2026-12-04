@@ -1,5 +1,19 @@
 # Verification
 
+## v0.4.0 candidate — 2026-12-03
+
+The [offline candidate record](verification/v0.4.0-candidate-2026-12-03.md)
+covers package **0.4.0** from `develop` at `7915f8c`:
+- **Suite:** 1,113 offline tests passed, with Ruff and 28 Node policy tests
+  clean.
+- **Install:** clean wheel installs (core and `viz` on Python 3.12, all report
+  extras on Python 3.13) discover 15 tools, and the doctor reports `ok`.
+
+The preparation environment cannot reach TÜİK. In the #150 review, the
+installed 0.4.0 wheel exposed 15 tools and all 10 live TÜİK tests passed. The
+full live MCP smoke is still **pending**; run it as described in the
+[release checklist](RELEASE_0.4.0.md) before promotion to `master`.
+
 ## Usage checks and performance — 2026-11-10
 
 The [usage and performance report](verification/usage-performance-2026-11-10.md)

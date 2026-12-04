@@ -15,6 +15,10 @@ All notable changes to this project are documented here. The format follows
   renderer extra fails only its own format; the package workflow runs it on
   Ubuntu, macOS and Windows.
 
+## [0.4.0] - 2026-12-03
+
+### Added
+
 - `build_tuik_report` with `docx: true` and the optional `docx-out` extra adds
   an editable Word brief to the report bundle (#95). It has real heading
   styles, editable paragraphs and tables with repeating header rows, numbered
@@ -461,7 +465,8 @@ All notable changes to this project are documented here. The format follows
 - Offline test suite, opt-in live tests and `scripts/live_smoke.py`.
 - Dockerfile.
 
-[Unreleased]: https://github.com/ByRock010/TUIK-Data-MCP-Server/compare/v0.3.0...develop
+[Unreleased]: https://github.com/ByRock010/TUIK-Data-MCP-Server/compare/v0.4.0...develop
+[0.4.0]: https://github.com/ByRock010/TUIK-Data-MCP-Server/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ByRock010/TUIK-Data-MCP-Server/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ByRock010/TUIK-Data-MCP-Server/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ByRock010/TUIK-Data-MCP-Server/releases/tag/v0.1.0
