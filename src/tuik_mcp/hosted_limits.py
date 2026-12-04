@@ -26,7 +26,6 @@ class RequestBudget:
 
 class Admission:
     def __init__(self):
-        self.connections = 0
         self.introspections = 0
         self.in_flight: set[str] = set()
         self.global_budget = RequestBudget()

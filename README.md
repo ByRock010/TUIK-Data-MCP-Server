@@ -14,6 +14,8 @@ DataBrowser pilot. See the
 [release checklist](docs/RELEASE_0.4.0.md) for candidate verification and the
 pending reviewed promotion and publication.
 
+For a remotely hosted preview, see [public MCP deployment](docs/PUBLIC_MCP.md).
+
 ## Implemented tools
 
 | Tool | Purpose |
