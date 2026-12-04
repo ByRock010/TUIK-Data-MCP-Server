@@ -1,7 +1,9 @@
-"""Check a non-editable wheel/sdist installation outside the checkout (#98).
+"""Check a non-editable wheel/sdist installation outside the checkout (#98, #100).
 
 Run with the clean environment's Python. Uses the real MCP stdio transport,
 invalid-input calls (no upstream requests) and an in-memory chart fixture.
+Profiles: `core` (no extras), `viz` and `reports` (`viz`, `pdf-out`, `pptx-out`,
+`docx-out`). Without a renderer extra, only the report format that needs it fails.
 """
 
 import argparse
@@ -51,6 +53,44 @@ async def stdio_check():
                 result = await session.call_tool("get_tuik_resource", {"resource_id": "invalid"})
                 assert result.structuredContent["code"] == "invalid_input"
     return sorted(TOOLS)
+
+
+# Report formats whose renderer is an optional extra, and their missing-extra code.
+RENDERERS = {"pptx": "pptx_unavailable", "docx": "docx_unavailable", "pdf": "pdf_unavailable"}
+
+
+async def renderer_check(profile):
+    """A missing renderer extra fails only that format, before any upstream request."""
+    import httpx
+
+    from tuik_mcp.clients.base import HttpClient, SourceError
+    from tuik_mcp.config import Settings
+    from tuik_mcp.services.catalog import CatalogService
+
+    def handler(request):
+        raise AssertionError(f"Unexpected upstream request: {request.url}")
+
+    http = HttpClient(Settings(min_interval_seconds=0), httpx.MockTransport(handler))
+    catalog = CatalogService(http)
+    outcomes = {}
+    try:
+        for flag in RENDERERS:
+            try:
+                # An empty spec is invalid: an installed renderer gets past its import and
+                # then fails validation; a missing one fails first with its own code.
+                await catalog.report({}, **{flag: True})
+            except SourceError as exc:
+                outcomes[flag] = exc.code
+            except ValueError:
+                outcomes[flag] = "installed"
+    finally:
+        await catalog.close()
+        await http.close()
+    expected = (
+        {flag: "installed" for flag in RENDERERS} if profile == "reports" else dict(RENDERERS)
+    )
+    assert outcomes == expected, outcomes
+    return outcomes
 
 
 async def literal_fallback_check():
@@ -107,7 +147,7 @@ def check(profile):
     assert {"tuik-mcp", "tuik-mcp-index", "tuik-mcp-doctor"} <= entries
     assert diagnose()["ok"]
     plot = Plot(["2024", "2025"], [Line("Example", "value", [1.0, None], ["ok", "missing"])])
-    if profile == "viz":
+    if profile in ("viz", "reports"):
         image, width, height = render(plot, "line", "Fixture", "unit", "synthetic; not TÜİK data")
         assert image.startswith(b"\x89PNG") and width > 0 and height > 0
     else:
@@ -120,13 +160,23 @@ def check(profile):
     # Core discovery must not import/download embeddings, even if semantic_search defaults true.
     assert "fastembed" not in sys.modules
     asyncio.run(literal_fallback_check())
+    renderers = asyncio.run(renderer_check(profile))
     tools = asyncio.run(stdio_check())
-    print(json.dumps({"profile": profile, "version": metadata.version("tuik-mcp"), "tools": tools}))
+    print(
+        json.dumps(
+            {
+                "profile": profile,
+                "version": metadata.version("tuik-mcp"),
+                "tools": tools,
+                "report_renderers": renderers,
+            }
+        )
+    )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", choices=("core", "viz"), required=True)
+    parser.add_argument("--profile", choices=("core", "viz", "reports"), required=True)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="tuik-installed-") as directory:
         # Windows cannot delete a directory while it is the process's cwd.
