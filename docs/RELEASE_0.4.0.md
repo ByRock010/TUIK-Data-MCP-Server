@@ -1,6 +1,6 @@
 # v0.4.0 release readiness
 
-Updated 2026-12-03 (Europe/Istanbul). The package and changelog are prepared as
+Updated 2026-12-04 (Europe/Istanbul). The package and changelog are prepared as
 **0.4.0** from `develop` at `7915f8c` (#149). This records candidate acceptance.
 Protected promotion, the live recovery run, tagging and publication remain
 separate steps.
@@ -15,9 +15,9 @@ separate steps.
 | Optional renderers | Passed | `viz,pdf-out,pptx-out,docx-out` wheel install on Python 3.13 imports all report renderers |
 | Doctor | Passed | `tuik-mcp-doctor --json` on the clean core install reports `ok: true` |
 | Live TÜİK contracts | Passed (review) | In the #150 review, the installed 0.4.0 wheel exposed 15 tools and all 10 live TÜİK tests passed; the preparation environment itself cannot reach TÜİK |
-| Full live MCP smoke | **Pending** | Run the smoke below before promotion |
-| Release preparation | This PR | `chore/prepare-0.4.0` into `develop`; review and CI required |
-| Publication | Pending | Reviewed `develop` → `master` merge commit, annotated tag, release and #37 recovery |
+| Full live MCP smoke | Passed | All 15 tools and eight search probes on the #150 merge ([record](VERIFICATION.md#live-promotion-verification--2026-12-04)) |
+| Release preparation | Merged | #150 passed review and CI and merged into `develop` as `e5d569f` |
+| Publication | Pending | #152 promotes `develop` to `master`; annotated tag, release and #37 recovery follow |
 
 ## Before promotion: live verification
 
