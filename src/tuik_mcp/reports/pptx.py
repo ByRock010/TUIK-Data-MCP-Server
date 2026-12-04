@@ -32,6 +32,7 @@ from pptx.util import Emu, Inches, Pt
 from tuik_mcp.models.report import Chart, Evidence, Report, Section
 
 from .templates import TEXT
+from .theme import INSTITUTIONAL_ACCENT, logo_box, report_theme
 
 MAX_REPORT_BYTES = 2 * 1024 * 1024
 MAX_SLIDES = 40
@@ -148,6 +149,11 @@ class Deck:
         self.language = report.language
         self.labels = LABELS[self.language]
         self.words = TEXT[self.language]
+        self.theme = report_theme(report)
+        self.institutional = self.theme is not None and self.theme.preset == "institutional"
+        self.accent = RGBColor.from_string(INSTITUTIONAL_ACCENT) if self.institutional else ACCENT
+        self.font = "Arial" if self.institutional else FONT
+        self.logo = self.theme.logo_bytes() if self.theme is not None else None
         self.by_key = {item.key: item for item in report.evidence}
         self.prs = Presentation()
         self.prs.slide_width = SLIDE_WIDTH
@@ -164,7 +170,30 @@ class Deck:
             raise RenderError(f"The briefing needs more than {MAX_SLIDES} slides")
         slide = self.prs.slides.add_slide(self.blank)
         box = self.text_box(slide, MARGIN, Inches(0.35), CONTENT_WIDTH, Inches(0.85))
-        self.paragraph(box.text_frame, title, 28, bold=True, color=ACCENT, first=True)
+        self.paragraph(
+            box.text_frame,
+            title,
+            26 if self.institutional else 28,
+            bold=True,
+            color=self.accent,
+            first=True,
+        )
+        if self.logo is not None:
+            width, height = logo_box(self.logo, Inches(0.7), Inches(0.24))
+            slide.shapes.add_picture(
+                io.BytesIO(self.logo), MARGIN, Inches(0.07), width=int(width), height=int(height)
+            )
+        if self.theme is not None and self.theme.header:
+            left = MARGIN + (Inches(0.8) if self.logo is not None else 0)
+            header = self.text_box(slide, left, Inches(0.01), Inches(5.5), Inches(0.31))
+            self.paragraph(
+                header.text_frame,
+                self.theme.header,
+                MIN_POINTS,
+                bold=True,
+                color=self.accent,
+                first=True,
+            )
         box.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
         if self.report.status == "draft":
             banner = self.text_box(slide, MARGIN, Inches(0.05), CONTENT_WIDTH, Inches(0.35))
@@ -188,8 +217,8 @@ class Deck:
             setattr(frame, side, Inches(0.05))
         return box
 
-    @staticmethod
     def paragraph(
+        self,
         frame,
         text: str,
         size: int,
@@ -208,19 +237,18 @@ class Deck:
         if bullet:
             run = paragraph.add_run()
             run.text = "• "
-            Deck.style(run.font, size, color=color)
+            self.style(run.font, size, color=color)
         if prefix:
             run = paragraph.add_run()
             run.text = prefix
-            Deck.style(run.font, size, bold=True, color=WARNING)
+            self.style(run.font, size, bold=True, color=WARNING)
         run = paragraph.add_run()
         run.text = plain(text)
-        Deck.style(run.font, size, bold=bold, color=color)
+        self.style(run.font, size, bold=bold, color=color)
         return paragraph
 
-    @staticmethod
-    def style(font, size: int, *, bold: bool = False, color: RGBColor = INK):
-        font.name = FONT
+    def style(self, font, size: int, *, bold: bool = False, color: RGBColor = INK):
+        font.name = self.font
         font.size = Pt(max(size, MIN_POINTS))
         font.bold = bold
         font.color.rgb = color
@@ -448,7 +476,7 @@ class Deck:
         # Alt text that screen readers and image fallbacks read.
         frame._element.nvGraphicFramePr.cNvPr.set("descr", plain(chart.alt_text)[:1000])
         graph = frame.chart
-        graph.font.name = FONT
+        graph.font.name = self.font
         graph.font.size = Pt(MIN_POINTS)
         graph.has_title = False
         graph.has_legend = True
@@ -567,7 +595,7 @@ class Deck:
                 if shape.has_table:
                     for cell in shape.table.rows[0].cells:
                         cell.fill.solid()
-                        cell.fill.fore_color.rgb = ACCENT
+                        cell.fill.fore_color.rgb = self.accent
 
 
 CORE_DATES = re.compile(rb"(<dcterms:(?:created|modified)[^>]*>)[^<]*(</dcterms:)")

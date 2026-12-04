@@ -71,7 +71,7 @@ async def test_stdio_workflow_prompts_and_text_only_catalog():
                 "trend_analysis": "F05",
                 "source_methodology_audit": "A01",
             }
-            assert {prompt.name for prompt in prompts.prompts} == examples.keys()
+            assert {prompt.name for prompt in prompts.prompts} == {*examples, "sector_briefing"}
             for name, task in examples.items():
                 result = await session.get_prompt(name)
                 (message,) = result.messages
@@ -84,6 +84,19 @@ async def test_stdio_workflow_prompts_and_text_only_catalog():
             regional_text = regional.messages[0].content.text
             assert "Monthly provincial unemployment is unsupported" in regional_text
             assert "national monthly series" in regional_text
+
+            sector = await session.get_prompt(
+                "sector_briefing",
+                {"sector": "local_policy", "language": "en", "theme": "institutional"},
+            )
+            sector_text = sector.messages[0].content.text
+            assert "Monthly provincial unemployment" in sector_text and "NUTS" in sector_text
+            arguments = json.loads(sector_text.split("\n\n", 2)[-1])
+            assert all(arguments[key] is True for key in ("xlsx", "pptx", "pdf"))
+            assert arguments["spec"]["theme"]["preset"] == "institutional"
+            assert all(
+                e["snapshot_id"].startswith("sha256:") for e in arguments["spec"]["evidence"]
+            )
 
             # A client can follow the documented recipe using only text tool results.
             trend = await session.get_prompt("trend_analysis")
