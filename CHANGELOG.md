@@ -12,6 +12,13 @@ All notable changes to this project are documented here. The format follows
   and PDF. Select Turkish or English and a validated institutional theme.
   `build_tuik_report(xlsx=true)` adds editable evidence and source tables (#97).
 
+- Offline release-slice file acceptance (#100): `docs/verification/issue-100/artifacts.py`
+  builds a recorded-fixture briefing in Turkish and English with every report
+  renderer and checks each saved file with an independent reader. The
+  installed-package check gains a `reports` profile and verifies that a missing
+  renderer extra fails only its own format; the package workflow runs it on
+  Ubuntu, macOS and Windows.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added
