@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tuik-mcp"
-version = "0.3.0"
+version = "0.4.0"
 description = "MCP access to public TÜİK statistical resources"
 readme = "README.md"
 license = "MIT"
