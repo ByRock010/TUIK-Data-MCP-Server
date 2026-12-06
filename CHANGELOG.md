@@ -12,7 +12,13 @@ All notable changes to this project are documented here. The format follows
   and PDF. Select Turkish or English and a validated institutional theme.
   `build_tuik_report(xlsx=true)` adds editable evidence and source tables (#97).
   `scripts/replay_sector_briefing.py` rebuilds every example offline from the
-  retained official responses.
+  retained official responses and keeps their recorded retrieval times.
+
+### Changed
+
+- PDF reports are reproducible: the same `report.json` renders the same bytes,
+  and the document dates are the report's latest source retrieval time instead
+  of the render time, as in the PowerPoint and Word outputs.
 
 - Offline release-slice file acceptance (#100): `docs/verification/issue-100/artifacts.py`
   builds a recorded-fixture briefing in Turkish and English with every report

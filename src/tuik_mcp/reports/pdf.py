@@ -1,5 +1,7 @@
 """Render validated Report JSON as a bounded, searchable PDF using packaged fonts."""
 
+import re
+from datetime import UTC
 from html import escape
 from io import BytesIO
 from pathlib import Path
@@ -69,6 +71,11 @@ WORDS = {
         "no_chart": "No valid chart data.",
     },
 }
+
+
+# reportlab's invariant mode fixes the /ID and dates the file 2000-01-01; the report's
+# own time replaces that date in place, so offsets stay valid.
+INVARIANT_DATE = re.compile(rb"(/(?:CreationDate|ModDate) \()D:20000101000000\+00'00'(\))")
 
 
 class LimitedBuffer(BytesIO):
@@ -449,11 +456,22 @@ def render_pdf(canonical_json: bytes) -> bytes:
 
     out = LimitedBuffer()
     pdf = SimpleDocTemplate(
-        out, pagesize=A4, rightMargin=MARGIN, leftMargin=MARGIN, topMargin=42, bottomMargin=56
+        out,
+        pagesize=A4,
+        rightMargin=MARGIN,
+        leftMargin=MARGIN,
+        topMargin=42,
+        bottomMargin=56,
+        invariant=1,
     )
     try:
         pdf.build(story, onFirstPage=page, onLaterPages=page, canvasmaker=Canvas)
     except (ValueError, LayoutError) as exc:
         raise SourceError("pdf_render_limit", str(exc), report.source_url) from exc
     check_time()
-    return out.getvalue()
+    # Fixed metadata: the same report renders the same PDF, dated by its sources.
+    stamp = report.timeline.retrieved_to.astimezone(UTC).strftime("D:%Y%m%d%H%M%S+00'00'")
+    content, dated = INVARIANT_DATE.subn(rb"\g<1>" + stamp.encode() + rb"\g<2>", out.getvalue())
+    if dated != 2:
+        raise ValueError("PDF metadata dates were not fixed")
+    return content

@@ -28,9 +28,18 @@ The nine official responses those builds read are retained, compressed, in
 `tests/fixtures/sector_briefings` with their URLs, retrieval times and SHA-256
 digests. `scripts/replay_sector_briefing.py` serves only those bytes. Run with no
 network access, it produced XLSX, PPTX and PDF for all six examples. Their
-report IDs, values and sources equal the live run; only the retrieval times differ.
+report IDs, values and sources equal the live run.
 `test_every_pinned_example_replays_from_the_retained_sources` runs the same
 replay in CI and checks that every pin is a retained file.
+
+On 2026-12-06 the replay was changed to keep provenance. Each source's
+`retrieved_at` in the evidence, timeline and limitations is now the recorded
+retrieval time of its retained response, not the time of the replay. The XLSX
+and PDF renderers now date their files by the report's latest retrieval time,
+as the PowerPoint and Word renderers already did. Two replays run on
+2026-12-06 produced 24 byte-identical files, and none contained the replay
+date. The replay summary reports the replay time separately as `replayed_at`.
+The test checks each evidence time against its recorded response.
 
 Representative-user review under the [#85 protocol](issue-85/protocol.md)
 is pending. This record covers the source, claims, and repository checks.

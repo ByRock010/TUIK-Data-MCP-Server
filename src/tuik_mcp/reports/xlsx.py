@@ -1,5 +1,8 @@
 """Editable evidence and source tables from a validated report bundle."""
 
+import re
+import zipfile
+from datetime import UTC
 from decimal import Decimal
 from io import BytesIO
 
@@ -216,11 +219,31 @@ def render_xlsx(document: bytes) -> bytes:
 
     output = BytesIO()
     workbook.save(output)
-    content = output.getvalue()
+    # Fixed timestamps: the same report renders the same workbook, dated by its sources.
+    stamp = report.timeline.retrieved_to.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    content = stable_zip(output.getvalue(), stamp)
     if len(content) > 4 * 1024 * 1024:
         raise ValueError("Workbook exceeds its output limit")
     verify_xlsx(content, names, rows, source_rows)
     return content
+
+
+CORE_DATES = re.compile(rb"(<dcterms:(?:created|modified)[^>]*>)[^<]*(</dcterms:)")
+
+
+def stable_zip(content: bytes, stamp: str) -> bytes:
+    """The same package with fixed zip entry dates and the report's time as its dates."""
+    source = zipfile.ZipFile(BytesIO(content))
+    output = BytesIO()
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as target:
+        for entry in source.infolist():
+            data = source.read(entry.filename)
+            if entry.filename == "docProps/core.xml":
+                data = CORE_DATES.sub(rb"\g<1>" + stamp.encode() + rb"\g<2>", data)
+            info = zipfile.ZipInfo(entry.filename, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            target.writestr(info, data)
+    return output.getvalue()
 
 
 def verify_xlsx(content, names, rows, source_rows):

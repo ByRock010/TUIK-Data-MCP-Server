@@ -1,5 +1,8 @@
 import base64
 import importlib.util
+import json
+import time
+from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from typing import get_args
@@ -13,6 +16,7 @@ from test_reports import DATA, calculation, observation, read, report_spec, summ
 
 from tuik_mcp.models.report import Report, ReportTheme
 from tuik_mcp.reports.sectors import PINS, Sector, sector_spec
+from tuik_mcp.reports.xlsx import render_xlsx
 from tuik_mcp.server import respond
 
 ROOT = Path(__file__).parents[1]
@@ -80,6 +84,14 @@ async def test_report_xlsx_reads_the_same_report_with_editable_values(tmp_path):
     assert sheet["H2"].value == 0.08 and sheet["I2"].value == canonical.evidence[0].value
     assert sheet["H3"].value == -0.6 and "pp" in sheet["H3"].number_format
     assert sources["C2"].value == canonical.evidence[0].source.snapshot_id
+
+    # Dated by its sources, not by the render: the same report.json gives the same bytes.
+    stamp = canonical.timeline.retrieved_to.replace(tzinfo=None, microsecond=0)
+    assert workbook.properties.created == workbook.properties.modified == stamp
+    report_json = read(payload, "report.json", tmp_path)
+    first = render_xlsx(report_json)
+    time.sleep(1.1)
+    assert render_xlsx(report_json) == first == read(payload, "report.xlsx", tmp_path)
 
     # Every value keeps the periods that define it, as report.json records them.
     header = [cell.value for cell in sheet[1]]
@@ -185,5 +197,20 @@ async def test_every_pinned_example_replays_from_the_retained_sources(tmp_path):
     }
     assert values["local_policy", "tr"] == {"population": "2.911.853 kişi", "dependency": "%40,47"}
     # The retained bytes are the pinned snapshots, so the pins and the fixtures move together.
-    retained = {item["sha256"] for item in transport.exchanges.values()}
-    assert set(PINS.values()) <= retained
+    recorded = {item["sha256"]: item["retrieved_at"] for item in transport.exchanges.values()}
+    assert set(PINS.values()) <= set(recorded)
+    # Provenance keeps when TÜİK served each file, not when the replay ran.
+    for result in results:
+        report = json.loads(
+            (tmp_path / f"{result['sector']}-{result['language']}-report.json").read_bytes()
+        )
+        times = []
+        for item in report["evidence"]:
+            digest = item["source"]["snapshot_id"].removeprefix("sha256:")
+            retrieved = datetime.fromisoformat(item["source"]["retrieved_at"])
+            assert retrieved == datetime.fromisoformat(recorded[digest]), item["key"]
+            times.append(retrieved)
+        assert datetime.fromisoformat(report["retrieved_at"]) == max(times)
+        assert report["timeline"]["retrieved_to"] == report["retrieved_at"]
+        replayed = datetime.fromisoformat(result["replayed_at"])
+        assert max(times) < replayed and result["retrieved_at"] == report["retrieved_at"]

@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import get_args
 
@@ -46,6 +47,11 @@ class Replay(httpx.AsyncBaseTransport):
         index = json.loads((root / "exchanges.json").read_text(encoding="utf-8"))
         self.exchanges = {(item["method"], item["url"]): item for item in index}
         self.unknown: list[str] = []
+        self.served: dict | None = None
+
+    def clock(self) -> datetime:
+        """The recorded retrieval time of the response just served, not the replay time."""
+        return datetime.fromisoformat(self.served["retrieved_at"])
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         item = self.exchanges.get((request.method, str(request.url)))
@@ -55,6 +61,7 @@ class Replay(httpx.AsyncBaseTransport):
         body = gzip.decompress((self.root / item["file"]).read_bytes())
         if hashlib.sha256(body).hexdigest() != item["sha256"]:
             raise ValueError(f"{item['file']} differs from its recorded SHA-256")
+        self.served = item
         headers = {"content-type": item["content_type"]} if item["content_type"] else {}
         return httpx.Response(item["status"], headers=headers, content=body, request=request)
 
@@ -66,13 +73,17 @@ class Recorder(httpx.AsyncBaseTransport):
             proxy=os.environ.get("HTTPS_PROXY"), verify=os.environ.get("SSL_CERT_FILE", True)
         )
         self.index: dict[tuple[str, str], dict] = {}
+        self.served: dict | None = None
+
+    def clock(self) -> datetime:
+        return datetime.fromisoformat(self.served["retrieved_at"])
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         response = await self.inner.handle_async_request(request)
         body = await response.aread()
         digest = hashlib.sha256(body).hexdigest()
         (self.output / f"{digest}.gz").write_bytes(gzip.compress(body, 9, mtime=0))
-        self.index[(request.method, str(request.url))] = {
+        self.served = self.index[(request.method, str(request.url))] = {
             "method": request.method,
             "url": str(request.url),
             "status": response.status_code,
@@ -103,6 +114,8 @@ async def build(transport, output: Path, selected, *, paced: bool = False) -> li
         )
     http = HttpClient(settings, transport)
     catalog = CatalogService(http)
+    # Provenance keeps each source's recorded retrieval time; the replay time is separate.
+    catalog.files.clock = transport.clock
     results = []
     try:
         for sector, language, theme in selected:
@@ -110,6 +123,7 @@ async def build(transport, output: Path, selected, *, paced: bool = False) -> li
             payload = await respond(catalog.report(spec, xlsx=True, pptx=True, pdf=True))
             result = {"sector": sector, "language": language, "theme": theme}
             result["status"] = payload["status"]
+            result["replayed_at"] = now().isoformat()
             if payload["status"] != "ok":
                 result["message"] = payload.get("message")
                 results.append(result)
@@ -128,6 +142,7 @@ async def build(transport, output: Path, selected, *, paced: bool = False) -> li
             result["values"] = {
                 e["key"]: e.get("display") for e in report["evidence"] if e.get("display")
             }
+            result["retrieved_at"] = report["retrieved_at"]
             results.append(result)
     finally:
         await catalog.close()

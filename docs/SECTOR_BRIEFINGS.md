@@ -24,8 +24,11 @@ It writes `report.json`, `report.xlsx`, `report.pptx` and `report.pdf` for
 every sector in Turkish (publication theme) and English (institutional theme),
 and exits non-zero unless each example returns `ok` with all three formats.
 `--sector` and `--language` select one example. Values, sources, snapshot IDs
-and report IDs match the reviewed record; only the retrieval time is the time
-of the replay.
+and report IDs match the reviewed record. Each source keeps the time TÜİK
+served it, as recorded with the retained response, in the evidence, timeline
+and limitations. The files' own document dates are that same time, so a replay
+gives the same bytes on every run. The printed summary lists the time of the
+replay separately, as `replayed_at`.
 
 ### Through an MCP client
 
