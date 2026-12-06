@@ -8,6 +8,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 from tuik_mcp.http_transport import MAX_REQUEST
 from tuik_mcp.public_http import PublicBoundary, create_public_app
+from tuik_mcp.utils.rendering import rendered
 
 ORIGIN = "https://public.example.test"
 FLOW = "flow:DF_ALTINSIZ_DTH+V1.0"
@@ -19,7 +20,7 @@ async def test_public_sdk_discovery_and_bounded_csv():
     calls = []
     # A first-page preview must work when the complete CSV exceeds the cell scan cap.
     headers = b";".join(f"Column {index}".encode() for index in range(20))
-    row = b";".join([b"test"] * 20)
+    row = b";".join([b"test" * 8] * 20)
     csv = headers + b"\n" + (row + b"\n") * 6000
 
     def source(request):
@@ -67,6 +68,13 @@ async def test_public_sdk_discovery_and_bounded_csv():
         assert (
             payload["source_url"].endswith("/file/csv") and payload["download_links"][0]["verified"]
         )
+        result = await session.call_tool("get_tuik_data", {"resource_id": FLOW, "limit": 50})
+        payload = result.structuredContent
+        assert payload["status"] == "ok" and payload["truncated"]
+        assert 0 < len(payload["rows"]) < 50 and len(rendered(payload)) <= 32 * 1024
+        warning = payload["warnings"][-1]
+        assert "output budget" in warning and "official CSV link in download_links" in warning
+        assert "query" not in warning
         assert (await session.call_tool("get_tuik_data", {"resource_id": "press:123"})).isError
         assert (
             await session.call_tool("get_tuik_data", {"resource_id": FLOW, "limit": 51})

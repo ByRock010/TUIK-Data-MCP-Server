@@ -73,7 +73,11 @@ async def read_public_csv(catalog: CatalogService, resource_id: str, limit: int)
         truncated=has_more,
         snapshot_id="sha256:" + file.digest,
     )
-    return await catalog.files.work(catalog.queries.bounded, response)
+    return await catalog.files.work(
+        catalog.queries.bounded,
+        response,
+        truncation_hint="Open the official CSV link in download_links to read the full dataset.",
+    )
 
 
 async def get_tuik_data(
