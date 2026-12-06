@@ -61,11 +61,14 @@ setup time and visual usability require their own run.
 Export only ID and prompt text from the development or held-out split to the
 existing `scripts/mcp_benchmark.py` runner. Preserve the current condition
 configs, event streams and summary, with an empty per-run work directory.
-Pass the frozen date and server executable. For a scored run, extend
-`run_one` to pass Claude Code's `--max-budget-usd` and use its existing per-run
-timeout. Refuse conditions whose permissions or budget enforcement cannot
-be verified. Add client, provider/model ID, server SHA, fixture and search-index
-hash, cold/warm state, permissions, and artifact IDs/hashes as sidecar fields.
+Pass the frozen date and server executable. For the Claude Code leg of a
+scored run, pass `--max-budget-usd 0.75 --timeout 120 --mcp-workers 1 --workers 1`.
+The runner checks that the installed CLI advertises the limit before starting.
+Use a new output directory for each repetition. The summary records the client
+version, model, token usage, and terminal result reported by the client. Verify
+permissions and budget enforcement for each condition. Record server SHA,
+fixture and search-index hashes, cold/warm state, permissions, and artifact
+IDs and hashes as sidecar fields.
 Keep rubrics out of model-visible inputs. Use precise numeric checks and source
 locators to assist grading. Treat model-assisted judgments as provisional.
 

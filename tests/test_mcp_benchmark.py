@@ -63,7 +63,7 @@ def test_relative_output_directory_reaches_the_child_and_failures_set_the_exit_c
         "#!/bin/sh\n"
         'while [ "$#" -gt 0 ]; do [ "$1" = "--mcp-config" ] && config="$2"; shift; done\n'
         'cat "$config" > /dev/null || exit 2\n'
-        'case "$PWD" in */work) echo \'{"type":"result","result":"ok"}\';; *) exit 3;; esac\n'
+        'case "$PWD" in */work/*) echo \'{"type":"result","result":"ok"}\';; *) exit 3;; esac\n'
     )
     stub.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
@@ -83,7 +83,8 @@ def test_relative_output_directory_reaches_the_child_and_failures_set_the_exit_c
 
 def test_summarize_run_extracts_calls_errors_cost_and_answer(tmp_path):
     events = [
-        {"type": "system", "subtype": "init"},
+        {"type": "system", "subtype": "init", "model": "fixture-model",
+         "claude_code_version": "2.1.284"},
         {"type": "assistant", "message": {"content": [
             {"type": "tool_use", "id": "a", "name": "mcp__tuik__search_tuik",
              "input": {"query": "işsizlik"}},
@@ -97,7 +98,8 @@ def test_summarize_run_extracts_calls_errors_cost_and_answer(tmp_path):
              "content": '{"status":"error","code":"invalid_filters"}'},
         ]}},
         {"type": "result", "result": "Oran %8,4 oldu.", "num_turns": 3, "duration_ms": 2500,
-         "total_cost_usd": 0.12, "stop_reason": "end_turn", "is_error": False},
+         "total_cost_usd": 0.12, "stop_reason": "end_turn", "is_error": False, "subtype": "success",
+         "usage": {"input_tokens": 100, "output_tokens": 40}},
     ]  # fmt: skip
     path = tmp_path / "mcp-P01.jsonl"
     path.write_text("\n".join(json.dumps(e) for e in events) + "\nnot json\n")
@@ -109,6 +111,12 @@ def test_summarize_run_extracts_calls_errors_cost_and_answer(tmp_path):
     ]
     assert run["tool_errors"] == 1 and run["cost_usd"] == 0.12 and run["duration_s"] == 2.5
     assert run["numbers"] == {"total": 1, "found": 1, "missing": []}
+    assert (run["client_version"], run["model"], run["result_subtype"]) == (
+        "2.1.284",
+        "fixture-model",
+        "success",
+    )
+    assert run["usage"] == {"input_tokens": 100, "output_tokens": 40}
 
 
 def test_conditions_expose_only_their_tools(tmp_path):
@@ -124,3 +132,46 @@ def test_conditions_expose_only_their_tools(tmp_path):
 def test_unknown_condition_is_rejected():
     with pytest.raises(SystemExit):
         benchmark.main(["run", "--prompts", "p.json", "--out", "o", "--conditions", "mcp,gpt"])
+
+
+def test_budgeted_runs_check_support_and_use_separate_empty_directories(tmp_path, monkeypatch):
+    prompts = tmp_path / "prompts.json"
+    prompts.write_text(json.dumps([{"id": "A", "text": "one"}, {"id": "B", "text": "two"}]))
+    out = tmp_path / "output"
+    arguments = [
+        "run", "--prompts", str(prompts), "--out", str(out), "--conditions", "closed",
+        "--workers", "1", "--timeout", "120", "--max-budget-usd", "0.75",
+    ]  # fmt: skip
+    runs = []
+    supports = False
+
+    def fake_run(command, **options):
+        if command == ["claude", "--help"]:
+            output = "--max-budget-usd <amount>" if supports else ""
+            return benchmark.subprocess.CompletedProcess(command, 0, stdout=output)
+        cwd = Path(options["cwd"])
+        assert not list(cwd.iterdir())
+        assert cwd not in runs
+        runs.append(cwd)
+        (cwd / "generated-file").touch()
+        assert command[command.index("--max-budget-usd") + 1] == "0.75"
+        assert options["timeout"] == 120
+        return benchmark.subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(benchmark.subprocess, "run", fake_run)
+    assert benchmark.main(arguments) == 2
+    assert not out.exists() and not runs
+
+    supports = True
+    assert benchmark.main(arguments) == 0
+    assert len(runs) == 2 and all(not path.exists() for path in runs)
+    meta = json.loads((out / "run-meta.json").read_text())
+    assert [r["max_budget_usd"] for r in meta] == [0.75, 0.75]
+    assert benchmark.main(arguments) == 2
+    assert len(runs) == 2
+
+
+@pytest.mark.parametrize("amount", ["0", "-1", "nan", "inf", "unknown"])
+def test_invalid_budget_is_rejected(amount):
+    with pytest.raises(benchmark.argparse.ArgumentTypeError):
+        benchmark.positive_dollars(amount)
