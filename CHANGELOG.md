@@ -11,6 +11,13 @@ All notable changes to this project are documented here. The format follows
 - Anonymous Streamable HTTP preview for public TÜİK search, resource details,
   and bounded CSV reads, with a Render deployment Blueprint.
 
+- Offline release-slice file acceptance (#100): `docs/verification/issue-100/artifacts.py`
+  builds a recorded-fixture briefing in Turkish and English with every report
+  renderer and checks each saved file with an independent reader. The
+  installed-package check gains a `reports` profile and verifies that a missing
+  renderer extra fails only its own format; the package workflow runs it on
+  Ubuntu, macOS and Windows.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added
