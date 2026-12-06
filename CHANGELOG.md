@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Anonymous Streamable HTTP preview for public TÜİK search, resource details,
+  and bounded CSV reads, with a Render deployment Blueprint.
+
 - Offline release-slice file acceptance (#100): `docs/verification/issue-100/artifacts.py`
   builds a recorded-fixture briefing in Turkish and English with every report
   renderer and checks each saved file with an independent reader. The

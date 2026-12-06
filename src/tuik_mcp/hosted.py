@@ -2,12 +2,10 @@
 
 import asyncio
 import hashlib
-import json
 import logging
 import os
 import re
 import stat
-import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
@@ -17,7 +15,7 @@ from pathlib import Path
 import httpx
 from mcp.server.fastmcp.exceptions import ResourceError, ToolError
 from mcp.server.transport_security import TransportSecuritySettings
-from starlette.requests import ClientDisconnect, Request
+from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from tuik_mcp import server
@@ -35,18 +33,15 @@ from tuik_mcp.hosted_auth import (
     IssuerUnavailable,
 )
 from tuik_mcp.hosted_limits import Admission
+from tuik_mcp.http_transport import MAX_CONNECTIONS, MAX_RESPONSE, MCPHTTPBoundary, PayloadLimit
 from tuik_mcp.services.catalog import CatalogService
 from tuik_mcp.services.files import FileStore, finish_worker
 
 MIB = 1024 * 1024
-MAX_REQUEST = 64 * 1024
-MAX_RESPONSE = 128 * 1024
 MAX_RESOURCE_RESPONSE = 12 * MIB
-MAX_CONNECTIONS = 16
 MAX_INTROSPECTIONS = 4
 WORKSPACE_ID = re.compile(r"[a-f0-9]{64}")
 PARSE_TOOLS = {"get_tuik_data", "inspect_tuik_data", "chart_tuik_data"}
-DEADLINE = 30
 METADATA = "/.well-known/oauth-protected-resource/mcp"
 CALLER: ContextVar[str] = ContextVar("hosted_caller")
 PILOT_TOOLS = (
@@ -59,10 +54,6 @@ PILOT_TOOLS = (
     server.list_tuik_themes,
     server.search_tuik_classifications,
 )
-
-
-class PayloadLimit(Exception):
-    pass
 
 
 def private_directory(path: Path) -> None:
@@ -124,18 +115,14 @@ class HostedMCP(server.TuikMCP):
             return await super().read_resource(uri)
 
 
-class HostedBoundary:
+class HostedBoundary(MCPHTTPBoundary):
     """Check origin, caller, scopes and wire bounds before the SDK handles the request."""
 
     def __init__(self, app, config: HostedSettings, verifier, admission: Admission):
-        self.app = app
+        super().__init__(app)
         self.config = config
         self.verifier = verifier
         self.admission = admission
-
-    @staticmethod
-    def answer(status: int, code: str, headers=None):
-        return JSONResponse({"error": code}, status_code=status, headers=headers)
 
     def challenge(self, status: int, scope: str = READ):
         error = "invalid_token" if status == 401 else "insufficient_scope"
@@ -153,52 +140,6 @@ class HostedBoundary:
         if not self.admission.failed_auth(peer):
             return self.quota()
         return self.challenge(401)
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)
-            return
-
-        started = time.monotonic()
-        status = 0
-        response_bytes = 0
-
-        async def no_store(message):
-            nonlocal status, response_bytes
-            if message["type"] == "http.response.start":
-                status = message["status"]
-                headers = [(key, val) for key, val in message["headers"] if key != b"cache-control"]
-                message = {
-                    **message,
-                    "headers": [*headers, (b"cache-control", b"private, no-store")],
-                }
-            elif message["type"] == "http.response.body":
-                response_bytes += len(message.get("body", b""))
-            await send(message)
-
-        if self.admission.connections >= MAX_CONNECTIONS:
-            await self.answer(503, "pilot_busy")(scope, receive, no_store)
-            return
-        self.admission.connections += 1
-        try:
-            request = Request(scope, receive)
-            try:
-                async with asyncio.timeout(DEADLINE):
-                    response = await self.dispatch(request)
-            except TimeoutError:
-                response = self.answer(504, "request_timeout")
-            except ClientDisconnect:
-                return
-            await response(scope, receive, no_store)
-        finally:
-            self.admission.connections -= 1
-            if status:
-                logging.getLogger(__name__).info(
-                    "hosted_http status=%d response_bytes=%d latency_ms=%d",
-                    status,
-                    response_bytes,
-                    int((time.monotonic() - started) * 1000),
-                )
 
     async def dispatch(self, request: Request):
         host = request.headers.getlist("host")
@@ -263,80 +204,6 @@ class HostedBoundary:
             return await self.run_connected(request, body, limit)
         finally:
             CALLER.reset(context)
-
-    async def run_connected(self, request: Request, body: bytes, limit: int):
-        # The JSON transport does not consume disconnect messages while awaiting a reply.
-        # Cancelling the request lets the SDK terminate its stateless transport and handler.
-        async def disconnected():
-            while (await request.receive())["type"] != "http.disconnect":
-                pass
-
-        sdk = asyncio.create_task(self.run_sdk(request, body, limit))
-        peer = asyncio.create_task(disconnected())
-        try:
-            await asyncio.wait((sdk, peer), return_when=asyncio.FIRST_COMPLETED)
-            if peer.done():
-                peer.result()
-                raise ClientDisconnect
-            return sdk.result()
-        finally:
-            sdk.cancel()
-            peer.cancel()
-            await asyncio.gather(sdk, peer, return_exceptions=True)
-
-    @staticmethod
-    async def read_request(request: Request):
-        if request.headers.get("content-encoding", "identity").lower() != "identity":
-            raise ValueError("Unsupported content encoding")
-        body = bytearray()
-        async for chunk in request.stream():
-            if len(body) + len(chunk) > MAX_REQUEST:
-                raise PayloadLimit
-            body.extend(chunk)
-        method = json.loads(body.decode("utf-8"))
-        if not isinstance(method, dict):
-            raise ValueError("Expected one JSON-RPC message")
-        return bytes(body), method
-
-    async def run_sdk(self, request: Request, body: bytes, limit: int):
-        # This profile uses single JSON responses. Buffer up to the wire limit before
-        # sending a response so oversize results cannot leak partial bodies.
-        sent = False
-        start = None
-        response = bytearray()
-        oversized = False
-
-        async def receive():
-            nonlocal sent
-            if not sent:
-                sent = True
-                return {"type": "http.request", "body": body}
-            # Only run_connected reads the real ASGI channel after the body.
-            return await asyncio.Future()
-
-        async def capture(message):
-            nonlocal start, oversized
-            if message["type"] == "http.response.start":
-                start = message
-            elif message["type"] == "http.response.body":
-                chunk = message.get("body", b"")
-                if len(response) + len(chunk) > limit:
-                    oversized = True
-                if not oversized:
-                    response.extend(chunk)
-
-        # Do not pass credentials or caller-supplied identity headers into MCP.
-        headers = [item for item in request.scope["headers"] if item[0] != b"authorization"]
-        await self.app({**request.scope, "headers": headers}, receive, capture)
-        if oversized:
-            return self.answer(413, "response_too_large")
-
-        async def replay(scope, receive, send):
-            if start is not None:
-                await send(start)
-                await send({"type": "http.response.body", "body": bytes(response)})
-
-        return replay
 
 
 def create_hosted_app(
