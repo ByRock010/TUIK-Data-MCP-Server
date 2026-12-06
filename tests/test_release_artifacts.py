@@ -34,7 +34,7 @@ async def test_every_report_file_opens_and_agrees_with_report_json(tmp_path):
         assert all(chart["embedded_data"] for chart in deck["native_charts"])
         assert brief["header_rows_repeat"] and brief["official_links"] >= 1
         assert deck["speaker_notes"] == deck["slides"]
-        assert pdf["table_rows"] == 5 and pdf["pages"] >= 1
+        assert pdf["table_rows"] == 5 and pdf["pages"] >= 1 and pdf["report_id_shown"]
 
 
 async def test_a_changed_pdf_cell_or_a_regressed_deck_is_refused(tmp_path):
@@ -49,6 +49,14 @@ async def test_a_changed_pdf_cell_or_a_regressed_deck_is_refused(tmp_path):
     report = Report.model_validate_json(built["files"]["report.json"])
     module.check_pdf(built["files"]["report.pdf"], report)
     module.check_pptx(built["files"]["report.pptx"], report)
+
+    draft = report.model_copy(update={"status": "draft"})
+    assert module.check_pdf(render_pdf(draft.model_dump_json().encode()), draft)["report_id_shown"]
+
+    # A PDF for a different report cannot be paired with this report.json.
+    wrong_id = report.model_copy(update={"report_id": "rpt:0000000000000000"})
+    with pytest.raises(AssertionError, match="PDF report ID differs or is missing"):
+        module.check_pdf(render_pdf(wrong_id.model_dump_json().encode()), report)
 
     # A KPI cell changed while the same value still appears in the summary text.
     document = json.loads(built["files"]["report.json"])

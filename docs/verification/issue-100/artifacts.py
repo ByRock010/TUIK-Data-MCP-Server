@@ -123,11 +123,16 @@ def tight(cell: str | None) -> str:
     return "".join((cell or "").split())
 
 
+PDF_FOOTER_HEIGHT = 43
+
+
 def pdf_rows(pdf) -> list[list[str | None]]:
     """KPI table rows; the table is ruled horizontally, so read rows between the lines."""
     rows = []
     for page in pdf.pages:
-        for table in page.extract_tables(
+        # The footer rule can be mistaken for the bottom of a table on draft pages.
+        body = page.crop((0, 0, page.width, page.height - PDF_FOOTER_HEIGHT))
+        for table in body.extract_tables(
             {"vertical_strategy": "text", "horizontal_strategy": "lines"}
         ):
             rows += [row for row in table if any(cell for cell in row)]
@@ -140,7 +145,11 @@ def check_pdf(content: bytes, report: Report) -> dict:
     columns = next(s.table.columns for s in report.sections if s.table is not None)
     with pdfplumber.open(io.BytesIO(content)) as pdf:
         pages = len(pdf.pages)
-        text = flat(" ".join(page.extract_text() or "" for page in pdf.pages))
+        for number, page in enumerate(pdf.pages, 1):
+            footer = page.crop((0, page.height - PDF_FOOTER_HEIGHT, page.width, page.height))
+            assert report.report_id in (footer.extract_text() or ""), (
+                f"PDF report ID differs or is missing on page {number}"
+            )
         links = [
             link.get("uri")
             for page in pdf.pages
@@ -159,11 +168,10 @@ def check_pdf(content: bytes, report: Report) -> dict:
         assert tight(cells[1]) == tight(period), f"PDF period differs for {ident}"
         assert words(cells[2]) == value, f"PDF value differs for {ident}: {words(cells[2])}"
         assert words(cells[3]).startswith(status), f"PDF status differs for {ident}"
-    # Recorded, not asserted: the PDF renderer (#94) does not print the report ID.
     return {
         "pages": pages,
         "table_rows": len(rows),
-        "report_id_shown": report.report_id in text,
+        "report_id_shown": True,
         "links": len(links),
     }
 
