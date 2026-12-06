@@ -16,9 +16,10 @@ import pytest
 from mcp import ClientSession, McpError
 from mcp.client.streamable_http import streamable_http_client
 
-from tuik_mcp import hosted
-from tuik_mcp.hosted import MAX_REQUEST, METADATA, create_hosted_app
+from tuik_mcp import http_transport
+from tuik_mcp.hosted import METADATA, create_hosted_app
 from tuik_mcp.hosted_auth import READ, REPORTS, HostedSettings
+from tuik_mcp.http_transport import MAX_REQUEST
 from tuik_mcp.services import files
 
 FIXTURES = Path(__file__).with_name("fixtures")
@@ -406,7 +407,7 @@ async def test_abandoned_http_call_cancels_async_source(tmp_path, monkeypatch, d
             cancelled.set()
 
     if deadline:
-        monkeypatch.setattr(hosted, "DEADLINE", 0.25)
+        monkeypatch.setattr(http_transport, "DEADLINE", 0.25)
 
     async with app_client(tmp_path, blocking_upstream=blocked) as (transport, _, _):
         sent = []
@@ -449,7 +450,7 @@ async def test_abandoned_http_call_cancels_async_source(tmp_path, monkeypatch, d
                     await request
                 assert sent == []
             await asyncio.wait_for(cancelled.wait(), timeout=3)
-        monkeypatch.setattr(hosted, "DEADLINE", 3)
+        monkeypatch.setattr(http_transport, "DEADLINE", 3)
         async with httpx.AsyncClient(transport=transport, base_url=ORIGIN, headers=ACCEPT) as fresh:
             result = await fresh.post(
                 "/mcp",
@@ -478,7 +479,7 @@ async def test_deadline_holds_parse_slot_until_thread_finishes(tmp_path, monkeyp
             raise AssertionError("test did not release the worker")
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(hosted, "DEADLINE", 1.5)
+    monkeypatch.setattr(http_transport, "DEADLINE", 1.5)
     monkeypatch.setattr(files, "parse_source", slow_parse)
     async with (
         app_client(tmp_path) as (transport, _, _),

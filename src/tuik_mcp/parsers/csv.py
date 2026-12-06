@@ -12,8 +12,11 @@ def parse_csv(
     filters: dict[str, str] | None = None,
     scan_max_rows: int | None = None,
     scan_max_cells: int | None = None,
+    preview: bool = False,
 ) -> list[ParsedTable]:
-    """Preserve UTF-8 CSV strings and count all matching rows while bounding output."""
+    """Preserve CSV strings and count matches; a preview stops after one extra row."""
+    if preview and (limit is None or filters):
+        raise ValueError("CSV previews require an unfiltered row limit")
     filters = filters or {}
     try:
         text = body.decode("utf-8-sig")
@@ -42,6 +45,8 @@ def parse_csv(
                 total += 1
                 if limit is None or len(rows) < limit:
                     rows.append(row)
+                elif preview:
+                    break
         return [ParsedTable(columns=columns, rows=rows, total_rows=total, extraction="csv")]
     except InvalidFiltersError:
         raise

@@ -39,6 +39,7 @@ dev = ["pytest>=8,<10", "pytest-asyncio>=1,<2", "ruff>=0.11,<1"]
 [project.scripts]
 tuik-mcp = "tuik_mcp.server:main"
 tuik-mcp-hosted = "tuik_mcp.hosted:main"
+tuik-mcp-public = "tuik_mcp.public_http:main"
 tuik-mcp-index = "tuik_mcp.search.index_cli:main"
 tuik-mcp-doctor = "tuik_mcp.doctor:main"
 tuik-mcp-artifacts = "tuik_mcp.artifacts:main"
