@@ -6,10 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-06
+
 ### Added
 
 - Anonymous Streamable HTTP preview for public TÜİK search, resource details,
-  and bounded CSV reads, with a Render deployment Blueprint.
+  and bounded CSV reads, with a Render deployment Blueprint (#154, #157).
 
 - Offline release-slice file acceptance (#100): `docs/verification/issue-100/artifacts.py`
   builds a recorded-fixture briefing in Turkish and English with every report
@@ -468,7 +470,8 @@ All notable changes to this project are documented here. The format follows
 - Offline test suite, opt-in live tests and `scripts/live_smoke.py`.
 - Dockerfile.
 
-[Unreleased]: https://github.com/ByRock010/TUIK-Data-MCP-Server/compare/v0.4.0...develop
+[Unreleased]: https://github.com/ByRock010/TUIK-Data-MCP-Server/compare/v0.5.0...develop
+[0.5.0]: https://github.com/ByRock010/TUIK-Data-MCP-Server/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/ByRock010/TUIK-Data-MCP-Server/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ByRock010/TUIK-Data-MCP-Server/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ByRock010/TUIK-Data-MCP-Server/compare/v0.1.0...v0.2.0
