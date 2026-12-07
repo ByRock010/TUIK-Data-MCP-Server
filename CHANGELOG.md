@@ -18,6 +18,11 @@ All notable changes to this project are documented here. The format follows
   renderer extra fails only its own format; the package workflow runs it on
   Ubuntu, macOS and Windows.
 
+- [GISCO NUTS 2024 boundary evaluation](docs/adr/0007-regional-data-and-boundaries.md#gisco-nuts-2024-evaluation-2026-12-07)
+  for the province choropleth (#107). Level 3 geometry passes QA at 03M–60M,
+  but the non-commercial, non-transferable terms and an inconsistent Türkiye
+  lineage keep map bundling and export gated pending an owner decision.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added

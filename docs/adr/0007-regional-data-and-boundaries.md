@@ -1,6 +1,7 @@
 # ADR 0007 · Regional comparisons and boundary eligibility
 
-**Status** · Proposed for review. **Audit date** · 2026-11-23 (Europe/Istanbul).
+**Status** · Proposed for review. **Audit dates** · 2026-11-23 (TÜİK) and
+2026-12-07 (GISCO), Europe/Istanbul.
 **Tracking** · [Research #106](https://github.com/ByRock010/TUIK-Data-MCP-Server/issues/106)
 and [choropleth #107](https://github.com/ByRock010/TUIK-Data-MCP-Server/issues/107).
 
@@ -11,7 +12,9 @@ series below. Use the official İBBS level 3 code and label. Defer the #107 map
 pilot until an attributed, dated boundary source has explicit reuse terms for
 our intended delivery and passes geometry QA. The CIP province layer joins all
 81 provinces, but has four invalid features and no declared boundary vintage.
-Map acceptance requires evidence on all three points.
+Map acceptance requires evidence on all three points. The
+[GISCO NUTS 2024 evaluation](#gisco-nuts-2024-evaluation-2026-12-07) passes
+geometry QA but does not settle vintage or reuse terms, so the gate stays closed.
 
 The inputs tested were public HTTPS responses and required no account, key or
 project-hosted service. A local or server-side table comparison needs only the
@@ -112,9 +115,9 @@ The CIP frontend also names optional third-party basemap layers. That attributio
 does not establish the rights holder or redistribution terms for its separate
 province vector asset. Require source confirmation for bundled geometry and
 exported maps, including permitted simplification and public redistribution.
-GISCO is a dated alternative to evaluate separately. Its geographic data has
-specific terms and attribution requirements. Do not assume commercial rights
-or treat its boundaries as interchangeable with CIP. [TÜİK legal notice](https://www.tuik.gov.tr/Kurumsal/Yasal_Uyari) · [GISCO terms](https://ec.europa.eu/eurostat/en/web/gisco/geodata/statistical-units).
+GISCO is evaluated separately [below](#gisco-nuts-2024-evaluation-2026-12-07).
+Do not assume commercial rights or treat its boundaries as interchangeable
+with CIP. [TÜİK legal notice](https://www.tuik.gov.tr/Kurumsal/Yasal_Uyari) · [GISCO terms](https://ec.europa.eu/eurostat/en/web/gisco/geodata/statistical-units).
 
 To reconsider #107, require one explicit boundary vintage, declared coverage
 date compatible with the observation period, source/licence, original and
@@ -127,6 +130,67 @@ needed, use a topology-preserving shared-edge method in a recorded metre-based
 projection. Record tolerance and revalidate after conversion to CRS84. Reject
 features and snapshots that fail these checks. Keep the same exact-value table
 when geometry is unavailable.
+
+## GISCO NUTS 2024 evaluation (2026-12-07)
+
+Eurostat GISCO publishes NUTS 2024 region files at five scales. The audit
+retrieved the five level 3 files in EPSG:4326 from the
+[GISCO distribution](https://gisco-services.ec.europa.eu/distribution/v2/nuts/)
+(`geojson/NUTS_RG_{scale}_2024_4326_LEVL_3.geojson`). It also retrieved that
+service's `datasets.json`, `nuts-2024-files.json`,
+`nuts-2024-release-notes.txt` and `nuts-2024-metadata.xml`. Hashes and
+diagnostics are in the dated
+[evidence](../verification/issue-107/evidence-2026-12-07.json). The audit keeps
+features with `CNTR_CODE` `TR`.
+
+| Scale | Positions | Türkiye GeoJSON bytes | Result |
+| --- | ---: | ---: | --- |
+| 60M | 992 | 70,580 | Passes |
+| 20M | 2,131 | 114,589 | Passes |
+| 10M | 3,976 | 186,118 | Passes |
+| 03M | 12,282 | 507,833 | Passes, 16,455 bytes under the size limit |
+| 01M | 32,098 | 1,275,489 | Fails the position and size limits |
+
+- **Geometry.** Each scale has 81 `MultiPolygon` features at `LEVL_CODE` 3.
+  Their `NUTS_ID` values are exactly the 81 İBBS level 3 codes in the #106
+  crosswalk. After Turkish-aware case normalization, every `NAME_LATN` matches
+  the official edition 164 label. At 03M–60M every feature is GEOS-valid, every
+  ring is closed, and coordinates are finite longitude/latitude pairs inside
+  Türkiye's range. Neighbours have no overlap, and the union has no interior
+  gap. At 01M one neighbour pair overlaps by a negligible area. Four interior
+  gaps of 0.6–1.2 km² touch `TR222`, `TR323` (two) and `TR621`.
+- **Vintage.** The dataset listing dates the NUTS 2024 classification to
+  01/01/2024. The release notes record that Türkiye boundaries were remade from
+  OpenStreetMap data on 2025-03-11. GISCO publishes no reference date for that
+  geometry. Files are corrected in place under the same names (the latest
+  NUTS 2024 note is dated 2026-09-25), so only the hashes identify the snapshot.
+- **Lineage.** The metadata record linked for NUTS 2024 is titled NUTS 2021 and
+  stamped 2020-02-26. Its lineage cites EuroBoundaryMap v2020, GAUL 2015 and
+  TurkStat, not OpenStreetMap. The documented lineage therefore contradicts the
+  release note for Türkiye.
+- **Reuse terms.** The
+  [statistical units page](https://ec.europa.eu/eurostat/en/web/gisco/geodata/statistical-units)
+  grants a "non-exclusive and non-transferable right to use and process" the
+  data. The data "will not be used for commercial purposes". The source must be
+  acknowledged, with "© EuroGeographics for the administrative boundaries" in
+  the map legend and on the publication's introductory page. GISCO does not
+  state the terms of the OpenStreetMap-derived Türkiye geometry. That data is
+  normally under the ODbL, which adds attribution and share-alike conditions
+  for derived databases.
+
+**Result.** GISCO meets the geometry contract at 03M–60M, and it is the first
+tested source to do so. 10M or 20M would suit a province choropleth. It does
+not meet the source and licence requirement for this project's delivery. A
+bundled snapshot would be redistributed under the MIT licence, which permits
+commercial use. GISCO's grant is non-commercial and non-transferable. Exported
+maps carry the same condition. The Türkiye geometry's source and terms are also
+inconsistent across GISCO's own documents. Do not bundle GISCO geometry or
+enable map export. The project owners must first decide either way, with
+written clarification from Eurostat GISCO covering the Türkiye source and
+redistribution in an open-source package. Fetching the file at run time under
+the user's own acceptance of the terms avoids redistribution. It still needs
+that decision, because the non-commercial condition would pass to every map a
+user exports. Until then the table comparison remains the supported output.
 
 ## Reproduction
 
@@ -144,3 +208,12 @@ cmp /tmp/regional-coverage.json docs/verification/issue-106/evidence-2026-11-23.
 The comparison is byte-exact for the same source bytes and GEOS version. If a
 source has changed, retain and review the new hashes, join results and
 coverage differences before updating the ADR.
+
+For the GISCO evaluation, save the four service documents and the five
+level 3 files under their published names in one directory. The audit reads
+the #106 crosswalk from the committed evidence and is offline.
+
+```sh
+python docs/verification/issue-107/gisco_audit.py /path/to/gisco/inputs > /tmp/gisco-nuts-2024.json
+cmp /tmp/gisco-nuts-2024.json docs/verification/issue-107/evidence-2026-12-07.json
+```

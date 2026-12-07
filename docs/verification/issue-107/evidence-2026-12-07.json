@@ -1,0 +1,264 @@
+{
+  "geos": "3.14.1",
+  "inputs": {
+    "NUTS_RG_01M_2024_4326_LEVL_3.geojson": {
+      "bytes": 27590155,
+      "sha256": "2f298a6546e022126b1d7666fc0d5ac549aa0239f3fdb2521051d203dcba1a1c"
+    },
+    "NUTS_RG_03M_2024_4326_LEVL_3.geojson": {
+      "bytes": 6641122,
+      "sha256": "9b22f087aca2cb16f02276615af755207784e79385deb4cea598e2f41e3f7262"
+    },
+    "NUTS_RG_10M_2024_4326_LEVL_3.geojson": {
+      "bytes": 2377012,
+      "sha256": "53738ec8d5671a546292db2e482cc16369193f4183406d0d2958a4dc92baa05b"
+    },
+    "NUTS_RG_20M_2024_4326_LEVL_3.geojson": {
+      "bytes": 1553813,
+      "sha256": "2ce745f8ace09acabacb6944482ba8a57d7df9ba99827a7e78e6ba73094127c4"
+    },
+    "NUTS_RG_60M_2024_4326_LEVL_3.geojson": {
+      "bytes": 1168140,
+      "sha256": "8729da4861247627d07a88ae2f198242f15f5e7f1ccfcc85535770c79c35c839"
+    },
+    "datasets.json": {
+      "bytes": 5007,
+      "sha256": "65d1328c6a64347ff1bc76b318caec5f073ce2320867c8ea0a9554a36feadeeb"
+    },
+    "nuts-2024-files.json": {
+      "bytes": 102589,
+      "sha256": "70abca1153abeb610aabb34e41a599cb6ffb556b28fc766015ed25a1fa3351bf"
+    },
+    "nuts-2024-metadata.xml": {
+      "bytes": 21304,
+      "sha256": "898ac4534c4130812aec2a30a5469b015609603504fda44cfd163c4e28f8d88b"
+    },
+    "nuts-2024-release-notes.txt": {
+      "bytes": 739,
+      "sha256": "5a4a9fdb4957ab5d97f2584bc698f3d6ee386a8055d6585f195213b4f4aac33f"
+    }
+  },
+  "limits": {
+    "bytes": 524288,
+    "features": 81,
+    "positions": 25000
+  },
+  "provenance": {
+    "dataset_date": "01/01/2024",
+    "dataset_title": "NUTS 2024",
+    "files_listed": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "metadata_lineage_sources": [
+      "EuroBoundaryMap (EBM) v2020",
+      "GAUL",
+      "TurkStat"
+    ],
+    "metadata_stamp": "2020-02-26T09:59:08",
+    "metadata_title": "Nomenclature of Territorial Units for Statistics (NUTS) 2021 - Statistical Units - Data set",
+    "release_notes": [
+      "* 2024-06-04 Added CNTR 2024 and NUTS 2024",
+      "* 2024-07-23 added gpkg format",
+      "* 2024-09-10 NUTS 2024: UA available only at level 0; minor fixes.",
+      "* 2024-10-02 NUTS 2024: BN fixes",
+      "* 2024-10-09 All datasets: fixed encoding of multilingual shapefile attributes",
+      "* 2025-02-26 fixed countries 2024 and NUTS 2024: a few mis-assigned islands in the Pacific",
+      "* 2025-03-11 made Türkiye boundaries using OSM data, added Bosnia and Herzegovina to NUTS level 2",
+      "* 2025-04-03 fixed duplicate HR records",
+      "* 2026-04-21 NUTS 2024 60M: minor correction in bosnia",
+      "* 2026-05-11 added parquet format",
+      "* 2026-09-25 Countries 2024 all scales: 1) some geometry errors corrected, 2) country name change Naoero; NUTS 2024 attributes: edits to typologies fields"
+    ]
+  },
+  "scales": {
+    "01M": {
+      "crs": "urn:ogc:def:crs:EPSG::4326",
+      "empty": [],
+      "features": 81,
+      "geometry_types": [
+        "MultiPolygon"
+      ],
+      "invalid": {},
+      "label_differences": [],
+      "levels": [
+        3
+      ],
+      "missing_codes": [],
+      "nonfinite": 0,
+      "open_rings": 0,
+      "outside_lonlat_range": 0,
+      "overlapping_pairs": [
+        {
+          "area_km2": 0.0,
+          "codes": [
+            "TR212",
+            "TR213"
+          ]
+        }
+      ],
+      "passes_qa": false,
+      "positions": 32098,
+      "turkiye_geojson": {
+        "bytes": 1275489,
+        "sha256": "7fb0d72cbdb0b2c38bdf2effa3d5431e7cf16a3edbc2e5d66d402dac09540121"
+      },
+      "union_interior_gaps": [
+        {
+          "area_km2": 1.21,
+          "point": [
+            26.723,
+            40.387
+          ],
+          "touching": [
+            "TR222"
+          ]
+        },
+        {
+          "area_km2": 0.62,
+          "point": [
+            27.629,
+            37.256
+          ],
+          "touching": [
+            "TR323"
+          ]
+        },
+        {
+          "area_km2": 0.61,
+          "point": [
+            28.042,
+            36.686
+          ],
+          "touching": [
+            "TR323"
+          ]
+        },
+        {
+          "area_km2": 0.85,
+          "point": [
+            35.677,
+            36.698
+          ],
+          "touching": [
+            "TR621"
+          ]
+        }
+      ],
+      "unmatched_codes": [],
+      "within_limits": false
+    },
+    "03M": {
+      "crs": "urn:ogc:def:crs:EPSG::4326",
+      "empty": [],
+      "features": 81,
+      "geometry_types": [
+        "MultiPolygon"
+      ],
+      "invalid": {},
+      "label_differences": [],
+      "levels": [
+        3
+      ],
+      "missing_codes": [],
+      "nonfinite": 0,
+      "open_rings": 0,
+      "outside_lonlat_range": 0,
+      "overlapping_pairs": [],
+      "passes_qa": true,
+      "positions": 12282,
+      "turkiye_geojson": {
+        "bytes": 507833,
+        "sha256": "9c1dba40c2f19e6d510aec8cd56c4729180311107ed06e0a757c944e503fb5a4"
+      },
+      "union_interior_gaps": [],
+      "unmatched_codes": [],
+      "within_limits": true
+    },
+    "10M": {
+      "crs": "urn:ogc:def:crs:EPSG::4326",
+      "empty": [],
+      "features": 81,
+      "geometry_types": [
+        "MultiPolygon"
+      ],
+      "invalid": {},
+      "label_differences": [],
+      "levels": [
+        3
+      ],
+      "missing_codes": [],
+      "nonfinite": 0,
+      "open_rings": 0,
+      "outside_lonlat_range": 0,
+      "overlapping_pairs": [],
+      "passes_qa": true,
+      "positions": 3976,
+      "turkiye_geojson": {
+        "bytes": 186118,
+        "sha256": "f39400425095d15fb8bc58520e769cd9e920f5b06dd53b2cadf62187abe9a3e2"
+      },
+      "union_interior_gaps": [],
+      "unmatched_codes": [],
+      "within_limits": true
+    },
+    "20M": {
+      "crs": "urn:ogc:def:crs:EPSG::4326",
+      "empty": [],
+      "features": 81,
+      "geometry_types": [
+        "MultiPolygon"
+      ],
+      "invalid": {},
+      "label_differences": [],
+      "levels": [
+        3
+      ],
+      "missing_codes": [],
+      "nonfinite": 0,
+      "open_rings": 0,
+      "outside_lonlat_range": 0,
+      "overlapping_pairs": [],
+      "passes_qa": true,
+      "positions": 2131,
+      "turkiye_geojson": {
+        "bytes": 114589,
+        "sha256": "e220926894fb326ebf3535a9976926ba5956257441a10293b9ed4c46d1024358"
+      },
+      "union_interior_gaps": [],
+      "unmatched_codes": [],
+      "within_limits": true
+    },
+    "60M": {
+      "crs": "urn:ogc:def:crs:EPSG::4326",
+      "empty": [],
+      "features": 81,
+      "geometry_types": [
+        "MultiPolygon"
+      ],
+      "invalid": {},
+      "label_differences": [],
+      "levels": [
+        3
+      ],
+      "missing_codes": [],
+      "nonfinite": 0,
+      "open_rings": 0,
+      "outside_lonlat_range": 0,
+      "overlapping_pairs": [],
+      "passes_qa": true,
+      "positions": 992,
+      "turkiye_geojson": {
+        "bytes": 70580,
+        "sha256": "8bb4367374377227940e7b95a67c79c297e4cf26d5461b7c7ce4d93e391d11b4"
+      },
+      "union_interior_gaps": [],
+      "unmatched_codes": [],
+      "within_limits": true
+    }
+  },
+  "shapely": "2.2.0"
+}
