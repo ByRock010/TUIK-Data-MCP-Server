@@ -64,7 +64,7 @@ weekly live contracts flag an upstream change, fix it in a topic PR first.
 | Promotion | #152 merged `develop` (`3cdb1fd`, after #153) into `master` with a merge commit, `081b443`, on 2026-12-04 |
 | Tag | Annotated `v0.4.0` on `081b443` |
 | Release | [v0.4.0](https://github.com/ByRock010/TUIK-Data-MCP-Server/releases/tag/v0.4.0), published 2026-12-04 with `tuik_mcp-0.4.0-py3-none-any.whl`, `tuik_mcp-0.4.0.tar.gz`, `SHA256SUMS` and `release-verification.json` |
-| Asset check | `SHA256SUMS` verifies all three files. A rebuild from the tag gives the same 93 wheel files and 407 sdist files byte for byte; the published wheel installs on Python 3.12 with version 0.4.0, 15 tools and `tuik-mcp-doctor` `ok: true` |
+| Asset check | `SHA256SUMS` verifies all three files. A rebuild from the tag gives the same 94 wheel entries (93 with checksums in `RECORD`, plus `RECORD` itself) and 407 sdist files byte for byte; the published wheel installs on Python 3.12 with version 0.4.0, 15 tools and `tuik-mcp-doctor` `ok: true` |
 | Live contracts | **Live TÜİK contracts** passed on `master` at `081b443` (workflow_dispatch, 2026-12-04); #37 is closed |
 | Milestone | Closed |
 
