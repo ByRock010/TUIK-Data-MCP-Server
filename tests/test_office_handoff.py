@@ -133,3 +133,114 @@ def test_requires_private_owner_and_unambiguous_manifest(tmp_path, readback, inv
         readback["sources"].append(["Manifest URI", "another-manifest"])
     result = cli(tmp_path, readback)
     assert result.returncode != 0 and not result.stdout
+
+
+@pytest.fixture
+def import_readback(tmp_path, readback):
+    import hashlib
+
+    workbook = b"synthetic workbook input"
+    (tmp_path / "tuik-observations.xlsx").write_bytes(workbook)
+    digest = hashlib.sha256(workbook).hexdigest()
+    (tmp_path / "local-evidence.json").write_text(
+        json.dumps({"tuik-observations.xlsx": {"manifest_uri": MANIFEST, "sha256": digest}}),
+        encoding="utf-8",
+    )
+    folder = {
+        "id": "pilot-folder",
+        "mimeType": "application/vnd.google-apps.folder",
+        "shared": False,
+        "trashed": False,
+        "ownedByMe": True,
+    }
+    native = folder | {
+        "id": FILE,
+        "name": f"TÜİK pilot · {digest}",
+        "mimeType": "application/vnd.google-apps.spreadsheet",
+        "parents": [folder["id"]],
+    }
+    return (
+        {
+            "folder": folder,
+            "listing": {"files": [], "incompleteSearch": False},
+            "metadata": readback["metadata"],
+            "sources": readback["sources"],
+        },
+        native,
+    )
+
+
+def import_plan(tmp_path, readback):
+    script = SCRIPT.with_name("plan_import.py")
+    path = tmp_path / "import-readback.json"
+    path.write_text(json.dumps(readback), encoding="utf-8")
+    return subprocess.run(
+        [sys.executable, str(script), str(tmp_path), str(path)],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+
+def test_import_emits_create_once_then_recovers_the_same_id(tmp_path, import_readback):
+    readback, native = import_readback
+    first = import_plan(tmp_path, readback)
+    assert first.returncode == 0, first.stderr
+    assert json.loads(first.stdout) == {
+        "action": "import_once",
+        "name": native["name"],
+        "parent_id": native["parents"][0],
+        "mime_type": native["mimeType"],
+    }
+    unknown = import_plan(tmp_path, readback)
+    assert unknown.returncode != 0 and "already attempted" in unknown.stderr and not unknown.stdout
+
+    readback["listing"]["files"] = [native]
+    for _ in range(2):
+        resumed = import_plan(tmp_path, readback)
+        assert resumed.returncode == 0, resumed.stderr
+        assert json.loads(resumed.stdout) == {
+            "action": "reuse",
+            "binding": {"spreadsheet_id": FILE, "analysis_sheet_id": 0, "manifest_uri": MANIFEST},
+        }
+
+    native["id"] = readback["metadata"]["spreadsheetId"] = "different-file"
+    replacement = import_plan(tmp_path, readback)
+    assert replacement.returncode != 0 and "differs from the saved binding" in replacement.stderr
+    assert not replacement.stdout
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "hash",
+        "foreign_folder",
+        "partial_query",
+        "duplicate",
+        "shared_file",
+        "other_parent",
+        "manifest",
+    ],
+)
+def test_import_refuses_to_write_for_unverified_inputs(tmp_path, import_readback, invalid):
+    readback, native = import_readback
+    match invalid:
+        case "hash":
+            (tmp_path / "tuik-observations.xlsx").write_bytes(b"changed")
+        case "foreign_folder":
+            readback["folder"]["ownedByMe"] = False
+        case "partial_query":
+            readback["listing"]["nextPageToken"] = "page-2"
+        case "duplicate":
+            readback["listing"]["files"] = [native, native | {"id": "duplicate"}]
+        case "shared_file":
+            readback["listing"]["files"] = [native | {"shared": True}]
+        case "other_parent":
+            readback["listing"]["files"] = [native | {"parents": ["unrelated-folder"]}]
+        case "manifest":
+            readback["listing"]["files"] = [native]
+            readback["sources"] = [["Manifest URI", "unrelated-artifact"]]
+    result = import_plan(tmp_path, readback)
+    assert result.returncode != 0 and not result.stdout
+    assert not (tmp_path / "sheets-import-attempt.json").exists()
+    assert not (tmp_path / "sheets-import-binding.json").exists()

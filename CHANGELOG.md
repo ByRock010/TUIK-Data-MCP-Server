@@ -18,6 +18,11 @@ All notable changes to this project are documented here. The format follows
   renderer extra fails only its own format; the package workflow runs it on
   Ubuntu, macOS and Windows.
 
+### Fixed
+
+- Recover interrupted native Sheets handoffs by their verified file ID without
+  issuing a duplicate import (#108).
+
 ## [0.4.0] - 2026-12-03
 
 ### Added
