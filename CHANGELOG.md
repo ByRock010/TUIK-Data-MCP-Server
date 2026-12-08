@@ -27,8 +27,9 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - PDF reports are reproducible: the same `report.json` renders the same bytes,
-  and the document dates are the report's latest source retrieval time instead
-  of the render time, as in the PowerPoint and Word outputs.
+  with or without `SOURCE_DATE_EPOCH`, and the document dates are the report's
+  latest source retrieval time instead of the render time, as in the PowerPoint
+  and Word outputs.
 
 ## [0.4.0] - 2026-12-03
 

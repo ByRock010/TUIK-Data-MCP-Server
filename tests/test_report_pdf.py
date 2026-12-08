@@ -102,13 +102,16 @@ async def test_draft_escapes_markup_and_carries_status_on_every_page(tmp_path):
         )
 
 
-async def test_the_same_report_renders_the_same_pdf_dated_by_its_sources(tmp_path):
+async def test_the_same_report_renders_the_same_pdf_dated_by_its_sources(tmp_path, monkeypatch):
     from tuik_mcp.reports.pdf import render_pdf
 
     payload, content = await save_pdf(brief(), tmp_path)
     report_json = read(payload, "report.json", tmp_path)
     canonical = Report.model_validate_json(report_json)
     time.sleep(1.1)  # The document info dates and /ID do not follow the clock.
+    assert render_pdf(report_json) == content
+    # Nor a reproducible-build epoch, which reportlab would otherwise use.
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", "1700000000")
     assert render_pdf(report_json) == content
     with pdfplumber.open(io.BytesIO(content)) as doc:
         stamp = canonical.timeline.retrieved_to.astimezone(UTC).strftime("D:%Y%m%d%H%M%S")

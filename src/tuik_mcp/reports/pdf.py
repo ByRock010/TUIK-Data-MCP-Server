@@ -1,5 +1,6 @@
 """Render validated Report JSON as a bounded, searchable PDF using packaged fonts."""
 
+import hashlib
 import re
 from datetime import UTC
 from html import escape
@@ -73,9 +74,9 @@ WORDS = {
 }
 
 
-# reportlab's invariant mode fixes the /ID and dates the file 2000-01-01; the report's
-# own time replaces that date in place, so offsets stay valid.
-INVARIANT_DATE = re.compile(rb"(/(?:CreationDate|ModDate) \()D:20000101000000\+00'00'(\))")
+# reportlab seeds the trailer /ID with its clock, or with SOURCE_DATE_EPOCH when that is
+# set. The renderer replaces it in place with a digest of the rest of the file.
+DOCUMENT_ID = re.compile(rb"(/ID \n\[<)([0-9a-f]{32})(><)\2(>\])")
 
 
 class LimitedBuffer(BytesIO):
@@ -425,8 +426,12 @@ def render_pdf(canonical_json: bytes) -> bytes:
             story.extend(para(item) for item in section.items)
         story.append(Spacer(1, 5))
 
+    # Fixed metadata: the same report renders the same PDF, dated by its sources.
+    stamp = report.timeline.retrieved_to.astimezone(UTC).strftime("D:%Y%m%d%H%M%S+00'00'")
+
     def page(canvas, document):
         check_time()
+        canvas.setDateFormatter(lambda *_: stamp)
         if document.page > MAX_PAGES:
             raise ValueError("PDF exceeds the 24-page output limit")
         canvas.setTitle(report.title)
@@ -469,9 +474,11 @@ def render_pdf(canonical_json: bytes) -> bytes:
     except (ValueError, LayoutError) as exc:
         raise SourceError("pdf_render_limit", str(exc), report.source_url) from exc
     check_time()
-    # Fixed metadata: the same report renders the same PDF, dated by its sources.
-    stamp = report.timeline.retrieved_to.astimezone(UTC).strftime("D:%Y%m%d%H%M%S+00'00'")
-    content, dated = INVARIANT_DATE.subn(rb"\g<1>" + stamp.encode() + rb"\g<2>", out.getvalue())
-    if dated != 2:
-        raise ValueError("PDF metadata dates were not fixed")
-    return content
+    blank = b"0" * 32
+    content, found = DOCUMENT_ID.subn(
+        rb"\g<1>" + blank + rb"\g<3>" + blank + rb"\g<4>", out.getvalue()
+    )
+    if found != 1:
+        raise ValueError("PDF document ID was not fixed")
+    digest = hashlib.md5(content, usedforsecurity=False).hexdigest().encode()
+    return DOCUMENT_ID.sub(rb"\g<1>" + digest + rb"\g<3>" + digest + rb"\g<4>", content)
