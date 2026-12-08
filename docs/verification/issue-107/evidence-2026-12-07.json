@@ -78,6 +78,11 @@
     "01M": {
       "crs": "urn:ogc:def:crs:EPSG::4326",
       "empty": [],
+      "failed_checks": [
+        "gaps",
+        "limits",
+        "overlaps"
+      ],
       "features": 81,
       "geometry_types": [
         "MultiPolygon"
@@ -154,6 +159,7 @@
     "03M": {
       "crs": "urn:ogc:def:crs:EPSG::4326",
       "empty": [],
+      "failed_checks": [],
       "features": 81,
       "geometry_types": [
         "MultiPolygon"
@@ -181,6 +187,7 @@
     "10M": {
       "crs": "urn:ogc:def:crs:EPSG::4326",
       "empty": [],
+      "failed_checks": [],
       "features": 81,
       "geometry_types": [
         "MultiPolygon"
@@ -208,6 +215,7 @@
     "20M": {
       "crs": "urn:ogc:def:crs:EPSG::4326",
       "empty": [],
+      "failed_checks": [],
       "features": 81,
       "geometry_types": [
         "MultiPolygon"
@@ -235,6 +243,7 @@
     "60M": {
       "crs": "urn:ogc:def:crs:EPSG::4326",
       "empty": [],
+      "failed_checks": [],
       "features": 81,
       "geometry_types": [
         "MultiPolygon"

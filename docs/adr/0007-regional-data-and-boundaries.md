@@ -211,7 +211,12 @@ coverage differences before updating the ADR.
 
 For the GISCO evaluation, save the four service documents and the five
 level 3 files under their published names in one directory. The audit reads
-the #106 crosswalk from the committed evidence and is offline.
+the #106 crosswalk from the committed evidence and is offline. A scale passes
+only when `failed_checks` is empty: the declared CRS is EPSG:4326, every
+feature is level 3, codes and labels match the crosswalk, and the size,
+validity, coordinate and topology checks hold. At 01M it lists `gaps`,
+`limits` and `overlaps`. `tests/test_gisco_audit.py` checks that a wrong CRS,
+level or label fails the verdict.
 
 ```sh
 python docs/verification/issue-107/gisco_audit.py /path/to/gisco/inputs > /tmp/gisco-nuts-2024.json

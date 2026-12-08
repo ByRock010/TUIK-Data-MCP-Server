@@ -23,6 +23,11 @@ DOCUMENTS = (
     "nuts-2024-metadata.xml",
 )
 LIMITS = {"features": 81, "positions": 25_000, "bytes": 512 * 1024}
+# The files are named for EPSG:4326 and, as GeoJSON, list longitude before latitude;
+# the range check below confirms that order.
+CRS = "urn:ogc:def:crs:EPSG::4326"
+LEVEL = 3
+POLYGONS = {"Polygon", "MultiPolygon"}
 LONGITUDE = (25.0, 45.5)
 LATITUDE = (35.0, 42.5)
 CROSSWALK = Path(__file__).parents[1] / "issue-106" / "evidence-2026-11-23.json"
@@ -132,20 +137,21 @@ def scale(body, crosswalk):
         geometries[code] = geometry
     counts = coordinates(features)
     result = {
-        "crs": document["crs"]["properties"]["name"],
+        "crs": ((document.get("crs") or {}).get("properties") or {}).get("name"),
         "features": len(features),
         "geometry_types": sorted({item["geometry"]["type"] for item in features}),
         "turkiye_geojson": digest(subset),
         "empty": sorted(code for code, item in geometries.items() if item.is_empty),
         "invalid": invalid,
-        "levels": sorted({item["properties"]["LEVL_CODE"] for item in features}),
+        "levels": sorted({item["properties"].get("LEVL_CODE") for item in features}, key=str),
         "missing_codes": sorted(crosswalk.keys() - geometries.keys()),
         "unmatched_codes": sorted(geometries.keys() - crosswalk.keys()),
         "label_differences": sorted(
             code
             for code, item in ((item["properties"]["NUTS_ID"], item) for item in features)
             if code in crosswalk
-            and label(item["properties"]["NAME_LATN"]) != label(crosswalk[code]["official_label"])
+            and label(item["properties"].get("NAME_LATN") or "")
+            != label(crosswalk[code]["official_label"])
         ),
         **counts,
         **topology(geometries),
@@ -155,17 +161,22 @@ def scale(body, crosswalk):
         and counts["positions"] <= LIMITS["positions"]
         and len(subset) <= LIMITS["bytes"]
     )
-    result["passes_qa"] = result["within_limits"] and not (
-        result["empty"]
-        or result["invalid"]
-        or result["missing_codes"]
-        or result["unmatched_codes"]
-        or counts["open_rings"]
-        or counts["nonfinite"]
-        or counts["outside_lonlat_range"]
-        or result["overlapping_pairs"]
-        or result["union_interior_gaps"]
-    )
+    checks = {
+        "crs": result["crs"] == CRS,
+        "level": result["levels"] == [LEVEL],
+        "geometry_types": set(result["geometry_types"]) <= POLYGONS,
+        "limits": result["within_limits"],
+        "codes": not (result["missing_codes"] or result["unmatched_codes"]),
+        "labels": not result["label_differences"],
+        "empty": not result["empty"],
+        "validity": not result["invalid"],
+        "rings": not counts["open_rings"],
+        "coordinates": not (counts["nonfinite"] or counts["outside_lonlat_range"]),
+        "overlaps": not result["overlapping_pairs"],
+        "gaps": not result["union_interior_gaps"],
+    }
+    result["failed_checks"] = sorted(name for name, passed in checks.items() if not passed)
+    result["passes_qa"] = not result["failed_checks"]
     return result
 
 
