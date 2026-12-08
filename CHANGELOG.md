@@ -18,6 +18,10 @@ All notable changes to this project are documented here. The format follows
   renderer extra fails only its own format; the package workflow runs it on
   Ubuntu, macOS and Windows.
 
+### Fixed
+
+- Enforce the hosted download interval across callers, redirects and HTTP retries (#103).
+
 ## [0.4.0] - 2026-12-03
 
 ### Added

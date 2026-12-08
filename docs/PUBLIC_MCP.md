@@ -36,6 +36,17 @@ results and request its first three CSV rows with the official source link.
 Repeat after the preview has idled. Record the client, result and published URL
 in [#103](https://github.com/ByRock010/TUIK-Data-MCP-Server/issues/103).
 
+## Published transport verification
+
+On 8 December 2026, the Python and TypeScript MCP SDKs (both 1.30.0)
+independently connected to [the deployed preview](https://tuik-mcp.onrender.com/mcp).
+Each discovered all four tools, found the pinned foreign-trade dataset, opened
+its resource details, and read three CSV rows with the official TÜİK URL.
+Both initialized without a transport session ID. The Python run took 27.01 s
+and the following TypeScript run took 1.06 s. The worker's idle state was
+unobserved. The interactive ChatGPT and Claude connector checks above remain
+separate.
+
 ## Local check and limits
 
 ```sh

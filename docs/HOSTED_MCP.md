@@ -70,7 +70,9 @@ Use the local CA for these isolated requests. [Caddy local TLS](https://caddyser
   artifact directory. Query cursors survive reconnects in the same worker.
   A restart invalidates them. Unexpired report files survive when the same
   private volume is attached.
-- Source download pacing and parsed source snapshots are shared. Search
+- Source download pacing and parsed source snapshots are shared. File request
+  starts, including dataflow CSV exports, redirects and retries, use the same
+  six-second worker-wide interval. Metadata uses the general request interval. Search
   results keyed by a user's terms and profile selections stay out of shared
   caches. The host uses the existing literal/portal search paths. Hosted table
   reads use the bounded cursor path by default. PDF extraction stays on
@@ -152,8 +154,9 @@ recorded 524 ms for parsing, 593 ms for saving, warm metadata p95 of 5.2 ms
 (12 calls, nearest rank), 151.4 MiB peak test-process RSS, and HTTP 429 after
 exhausting the caller's minute budget. The catalog and shared CSV requests
 started 502 ms apart. Only one download was needed, so this measures the
-general request interval and download reuse. A separate multi-file replay
-is needed to measure the six-second download interval. The RSS includes
+general request interval and download reuse. The hosted upstream regression
+exercises two different files, a redirect and an HTTP retry with a shortened
+download interval to verify that all four request starts share the same pacing. The RSS includes
 pytest and first chart rendering. Production VM, ingress and client overhead
 still need separate measurement.
 
