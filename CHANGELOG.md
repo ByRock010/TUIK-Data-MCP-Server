@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Enforce the hosted download interval across callers, redirects and HTTP retries (#103).
+
 ## [0.5.0] - 2026-12-06
 
 ### Added
