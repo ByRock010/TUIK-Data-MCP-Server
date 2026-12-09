@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Recover interrupted native Sheets handoffs by their verified file ID without
+  issuing a duplicate import (#108).
+
 - Enforce the hosted download interval across callers, redirects and HTTP retries (#103).
 
 ## [0.5.0] - 2026-12-06
