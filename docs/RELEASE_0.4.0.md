@@ -1,9 +1,9 @@
 # v0.4.0 release readiness
 
-Updated 2026-12-04 (Europe/Istanbul). The package and changelog are prepared as
-**0.4.0** from `develop` at `7915f8c` (#149). This records candidate acceptance.
-Protected promotion, the live recovery run, tagging and publication remain
-separate steps.
+Updated 2026-12-07 (Europe/Istanbul). **v0.4.0 was published on 2026-12-04**
+from `master` at `081b443`, the reviewed `develop` → `master` merge in #152.
+The gates below record the candidate acceptance that preceded it; the
+[publication record](#publication-record) lists the tag, release and recovery run.
 
 ## Gates
 
@@ -17,7 +17,7 @@ separate steps.
 | Live TÜİK contracts | Passed (review) | In the #150 review, the installed 0.4.0 wheel exposed 15 tools and all 10 live TÜİK tests passed; the preparation environment itself cannot reach TÜİK |
 | Full live MCP smoke | Passed | All 15 tools and eight search probes on the #150 merge ([record](VERIFICATION.md#live-promotion-verification--2026-12-04)) |
 | Release preparation | Merged | #150 passed review and CI and merged into `develop` as `e5d569f` |
-| Publication | Pending | #152 promotes `develop` to `master`; annotated tag, release and #37 recovery follow |
+| Publication | Published | #152 merged into `master` as `081b443`; annotated tag `v0.4.0`, GitHub release with wheel, sdist and checksums; #37 recovered |
 
 ## Before promotion: live verification
 
@@ -57,11 +57,22 @@ weekly live contracts flag an upstream change, fix it in a topic PR first.
    fixed on `develop` by #122.
 6. Close the `v0.4.0` milestone after publication.
 
+## Publication record
+
+| Step | Result |
+| --- | --- |
+| Promotion | #152 merged `develop` (`3cdb1fd`, after #153) into `master` with a merge commit, `081b443`, on 2026-12-04 |
+| Tag | Annotated `v0.4.0` on `081b443` |
+| Release | [v0.4.0](https://github.com/ByRock010/TUIK-Data-MCP-Server/releases/tag/v0.4.0), published 2026-12-04 with `tuik_mcp-0.4.0-py3-none-any.whl`, `tuik_mcp-0.4.0.tar.gz`, `SHA256SUMS` and `release-verification.json` |
+| Asset check | `SHA256SUMS` verifies all three files. A rebuild from the tag gives the same 94 wheel entries (93 with checksums in `RECORD`, plus `RECORD` itself) and 407 sdist files byte for byte; the published wheel installs on Python 3.12 with version 0.4.0, 15 tools and `tuik-mcp-doctor` `ok: true` |
+| Live contracts | **Live TÜİK contracts** passed on `master` at `081b443` (workflow_dispatch, 2026-12-04); #37 is closed |
+| Milestone | Closed |
+
 ## Scope and open items
 
 The release notes list what ships. These stay open and are not claimed:
 
-- #97 / PR #145, sector briefing packs (waiting for review);
+- #97 / PR #145, sector briefing packs (in review);
 - #100, multi-client release benchmark;
 - #103, institutional issuer and interactive client checks for the hosted pilot;
 - #107, province choropleth (needs a licensed, dated boundary source; the table
