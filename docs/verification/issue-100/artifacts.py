@@ -22,6 +22,7 @@ import json
 import re
 import shutil
 import subprocess
+from itertools import pairwise
 from pathlib import Path
 
 from test_observations import labour_catalog
@@ -126,16 +127,38 @@ def tight(cell: str | None) -> str:
 PDF_FOOTER_HEIGHT = 43
 
 
-def pdf_rows(pdf) -> list[list[str | None]]:
-    """KPI table rows; the table is ruled horizontally, so read rows between the lines."""
+def pdf_rows(pdf, columns: list[str]) -> list[list[str]]:
+    """Use the shaded KPI header and full-width row rules to locate cells."""
     rows = []
     for page in pdf.pages:
-        # The footer rule can be mistaken for the bottom of a table on draft pages.
-        body = page.crop((0, 0, page.width, page.height - PDF_FOOTER_HEIGHT))
-        for table in body.extract_tables(
-            {"vertical_strategy": "text", "horizontal_strategy": "lines"}
-        ):
-            rows += [row for row in table if any(cell for cell in row)]
+        headers = [rect for rect in page.rects if rect["width"] > page.width / 2]
+        for rect in headers:
+            left, right = rect["x0"], rect["x1"]
+            header = page.crop((left, rect["top"], right, rect["bottom"])).extract_words()
+            if [word["text"] for word in header] != list(columns):
+                continue
+            # The header and body share the same left padding. Repeated words
+            # in labels and chart ticks below the table must not create columns.
+            padding = header[0]["x0"] - left
+            edges = [word["x0"] - padding for word in header] + [right]
+            top = rect["bottom"]
+            end = min(
+                (r["top"] for r in headers if r["top"] > top),
+                default=page.height - PDF_FOOTER_HEIGHT,
+            )
+            rules = sorted(
+                line["top"]
+                for line in page.lines
+                if top + 0.5 < line["top"] < end
+                and abs(line["x0"] - left) < 0.5
+                and abs(line["x1"] - right) < 0.5
+                and line["height"] < 0.5
+            )
+            for bottom in rules:
+                rows.append(
+                    [page.crop((x0, top, x1, bottom)).extract_text() for x0, x1 in pairwise(edges)]
+                )
+                top = bottom
     return rows
 
 
@@ -157,13 +180,12 @@ def check_pdf(content: bytes, report: Report) -> dict:
             for link in (page.hyperlinks or [])
             if link.get("uri")
         ]
-        rows = [row for row in pdf_rows(pdf) if words(row[0]) != columns[0]]
+        rows = pdf_rows(pdf, columns)
     expected = table_rows(report)
     assert len(rows) == len(expected), f"PDF table has {len(rows)} rows, not {len(expected)}"
     # Each value is checked in its own row, tied to its evidence ID, label and period:
     # a page-wide search would pass a wrong cell whose value appears elsewhere.
-    for found, (label, period, value, status, ident) in zip(rows, expected, strict=True):
-        cells = (list(found) + [None] * 5)[:5]
+    for cells, (label, period, value, status, ident) in zip(rows, expected, strict=True):
         assert tight(cells[4]).endswith(ident), f"PDF row for {ident} is out of place"
         assert words(cells[0]) == label, f"PDF label differs for {ident}"
         assert tight(cells[1]) == tight(period), f"PDF period differs for {ident}"

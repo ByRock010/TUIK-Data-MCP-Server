@@ -57,9 +57,10 @@ Earlier, longer drafts were reviewed for #93 and #95 (an 8-slide deck and a
   `report.json` and rejects a PDF with a different report ID.
 - In PDF tables, a wrapped cell (`-0.60 percentage` / `points`, or an ID broken
   mid-token) is interleaved with neighbouring cells in plain text extraction.
-  The check therefore reads the table row by row between its horizontal rules
-  and rejoins wrapped cells. A page-wide search would accept a wrong cell whose
-  value also appears in the summary.
+  The check locates columns from the shaded header and reads cells between
+  full-width row rules. This keeps aligned label words and chart grid lines
+  from creating extra columns or rows. It rejoins wrapped cells. A page-wide
+  search would accept a wrong cell whose value also appears in the summary.
 - `tests/test_release_artifacts.py` also refuses deliberately regressed files:
   - a PDF whose KPI cell was changed while the summary keeps the true value;
   - a deck without speaker notes;

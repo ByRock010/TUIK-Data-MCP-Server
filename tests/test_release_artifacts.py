@@ -85,3 +85,21 @@ async def test_a_changed_pdf_cell_or_a_regressed_deck_is_refused(tmp_path):
     for edit, message in ((no_notes, "speaker notes"), (small_cell, "below 12 pt")):
         with pytest.raises(AssertionError, match=message):
             module.check_pptx(deck(edit), report)
+
+
+@pytest.mark.parametrize("count", [1, 4])
+async def test_pdf_table_keeps_repeated_label_words_separate_from_the_chart(tmp_path, count):
+    from tuik_mcp.models.report import Report
+    from tuik_mcp.reports.pdf import render_pdf
+
+    module = harness()
+    built = await module.build("en", tmp_path / "store")
+    document = json.loads(built["files"]["report.json"])
+    table = next(s["table"] for s in document["sections"] if s["table"])
+    table["rows"] = table["rows"][:count]
+    # A short table can lose a column. Repeated labels can add a spurious sixth one.
+    for index, row in enumerate(table["rows"]):
+        row["label"] = f"Annual CPI change {index}"
+    report = Report.model_validate(document)
+    content = render_pdf(report.model_dump_json().encode())
+    assert module.check_pdf(content, report)["table_rows"] == count
