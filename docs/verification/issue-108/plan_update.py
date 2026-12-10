@@ -38,19 +38,9 @@ def managed_cells(current: dict, remote_id: str, sheet_id: int) -> list[dict]:
     return [cells_by_column[0], cells_by_column[1]]
 
 
-def plan(binding: dict, owned_matches: list, metadata: dict, sources: list, current: dict) -> dict:
-    """Readbacks contain the connector results for this exact workbook and range."""
-    remote_id = binding["spreadsheet_id"]
-    owner = owned_matches[0] if len(owned_matches) == 1 else {}
-    if (
-        owner.get("id") != remote_id
-        or owner.get("shared") is not False
-        or owner.get("mime_type") != TYPE
-        or metadata.get("spreadsheetId") != remote_id
-    ):
-        raise ValueError("Expected one private, owner-filtered match for the bound native file.")
-
-    manifest = binding["manifest_uri"]
+def verified_analysis(metadata: dict, sources: list, remote_id: str, manifest: str) -> int:
+    if metadata.get("spreadsheetId") != remote_id:
+        raise ValueError("Sheets metadata does not identify the expected native file.")
     manifests = [row for row in sources if row and row[0] == "Manifest URI"]
     if manifests != [["Manifest URI", manifest]]:
         raise ValueError("Remote workbook no longer identifies the bound artifact.")
@@ -59,10 +49,26 @@ def plan(binding: dict, owned_matches: list, metadata: dict, sources: list, curr
     if expected - {tab["title"] for tab in tabs}:
         raise ValueError("Imported workbook is missing required tabs.")
     (analysis,) = [tab for tab in tabs if tab["title"] == ANALYSIS]
-    if analysis["sheetId"] != binding["analysis_sheet_id"]:
+    return analysis["sheetId"]
+
+
+def plan(binding: dict, owned_matches: list, metadata: dict, sources: list, current: dict) -> dict:
+    """Readbacks contain the connector results for this exact workbook and range."""
+    remote_id = binding["spreadsheet_id"]
+    owner = owned_matches[0] if len(owned_matches) == 1 else {}
+    if (
+        owner.get("id") != remote_id
+        or owner.get("shared") is not False
+        or owner.get("mime_type") != TYPE
+    ):
+        raise ValueError("Expected one private, owner-filtered match for the bound native file.")
+
+    manifest = binding["manifest_uri"]
+    sheet_id = verified_analysis(metadata, sources, remote_id, manifest)
+    if sheet_id != binding["analysis_sheet_id"]:
         raise ValueError("The Analysis sheet no longer has the bound sheet ID.")
 
-    cells = managed_cells(current, remote_id, analysis["sheetId"])
+    cells = managed_cells(current, remote_id, sheet_id)
     desired = [{"stringValue": value} for value in (LABEL, manifest)]
     if [cell.get("userEnteredValue") for cell in cells] == desired:
         # A repeat must not rewrite rich text or other user formatting.
@@ -76,7 +82,7 @@ def plan(binding: dict, owned_matches: list, metadata: dict, sources: list, curr
         "requests": [
             {
                 "updateCells": {
-                    "start": {"sheetId": analysis["sheetId"], "rowIndex": 4, "columnIndex": 0},
+                    "start": {"sheetId": sheet_id, "rowIndex": 4, "columnIndex": 0},
                     "rows": [{"values": [{"userEnteredValue": value} for value in desired]}],
                     "fields": "userEnteredValue",
                 }
