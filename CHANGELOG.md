@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Three pinned sector briefing packs share a report bundle across XLSX, PPTX
+  and PDF. Select Turkish or English and a validated institutional theme.
+  `build_tuik_report(xlsx=true)` adds editable evidence and source tables (#97).
+  `scripts/replay_sector_briefing.py` rebuilds every example offline from the
+  retained official responses and keeps their recorded retrieval times.
+
+### Changed
+
+- PDF reports are reproducible: the same `report.json` renders the same bytes,
+  with or without `SOURCE_DATE_EPOCH`, and the document dates are the report's
+  latest source retrieval time instead of the render time, as in the PowerPoint
+  and Word outputs.
+
 ### Fixed
 
 - Recover interrupted native Sheets handoffs by their verified file ID without

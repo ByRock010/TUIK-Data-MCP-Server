@@ -1,5 +1,8 @@
 """Render validated Report JSON as a bounded, searchable PDF using packaged fonts."""
 
+import hashlib
+import re
+from datetime import UTC
 from html import escape
 from io import BytesIO
 from pathlib import Path
@@ -10,6 +13,7 @@ from reportlab.graphics.shapes import Drawing, Line, Rect, String
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
@@ -28,6 +32,7 @@ from tuik_mcp.clients.base import SourceError
 from tuik_mcp.models.report import Chart, Evidence, Report
 from tuik_mcp.reports.render import LABELS
 from tuik_mcp.reports.templates import TEXT
+from tuik_mcp.reports.theme import INSTITUTIONAL_ACCENT, logo_box, report_theme
 from tuik_mcp.utils.normalization import official_url
 
 MAX_INPUT = 2 * 1024 * 1024
@@ -39,7 +44,6 @@ BODY_WIDTH = A4[0] - 2 * MARGIN - 12  # Platypus frame padding.
 FONT = "TuikBriefSans"
 BOLD = "TuikBriefSansBold"
 INK = colors.HexColor("#173044")
-ACCENT = colors.HexColor("#12686A")
 GRAY = colors.HexColor("#4F5F6D")
 RULE = colors.HexColor("#D1DCE3")
 PAPER = colors.HexColor("#F0F5F7")
@@ -68,6 +72,11 @@ WORDS = {
         "no_chart": "No valid chart data.",
     },
 }
+
+
+# reportlab seeds the trailer /ID with its clock, or with SOURCE_DATE_EPOCH when that is
+# set. The renderer replaces it in place with a digest of the rest of the file.
+DOCUMENT_ID = re.compile(rb"(/ID \n\[<)([0-9a-f]{32})(><)\2(>\])")
 
 
 class LimitedBuffer(BytesIO):
@@ -234,6 +243,14 @@ def render_pdf(canonical_json: bytes) -> bytes:
 
     check_time()
     register_fonts()
+    theme = report_theme(report)
+    institutional = theme is not None and theme.preset == "institutional"
+    accent_hex = "#" + INSTITUTIONAL_ACCENT if institutional else "#12686A"
+    accent = colors.HexColor(accent_hex)
+    logo = theme.logo_bytes() if theme is not None else None
+    if logo is not None:
+        logo_reader = ImageReader(BytesIO(logo))
+        logo_width, logo_height = logo_box(logo, 64, 19)
     language = report.language
     words, labels = WORDS[language], LABELS[language]
     localized = TEXT[language]
@@ -242,10 +259,15 @@ def render_pdf(canonical_json: bytes) -> bytes:
     sources = source_list(report)
     styles = {
         "kicker": ParagraphStyle(
-            "Kicker", fontName=BOLD, fontSize=8, leading=12, textColor=ACCENT, spaceAfter=6
+            "Kicker", fontName=BOLD, fontSize=8, leading=12, textColor=accent, spaceAfter=6
         ),
         "title": ParagraphStyle(
-            "Title", fontName=BOLD, fontSize=24, leading=30, textColor=INK, spaceAfter=12
+            "Title",
+            fontName=BOLD,
+            fontSize=22 if institutional else 24,
+            leading=30,
+            textColor=INK,
+            spaceAfter=12,
         ),
         "heading": ParagraphStyle(
             "Heading",
@@ -297,7 +319,7 @@ def render_pdf(canonical_json: bytes) -> bytes:
             TableStyle(
                 [
                     ("BACKGROUND", (0, 0), (-1, 0), PAPER),
-                    ("LINEBELOW", (0, 0), (-1, 0), 0.8, ACCENT),
+                    ("LINEBELOW", (0, 0), (-1, 0), 0.8, accent),
                     ("LINEBELOW", (0, 1), (-1, -1), 0.4, RULE),
                     ("VALIGN", (0, 0), (-1, -1), "TOP"),
                     ("TOPPADDING", (0, 0), (-1, -1), 7),
@@ -381,22 +403,52 @@ def render_pdf(canonical_json: bytes) -> bytes:
                     ]
                 )
             story.append(table(rows, (0.24, 0.13, 0.21, 0.16, 0.26)))
-        story.extend(para(item) for item in section.items)
         if section.kind == "sources":
+            descriptions = section.items if len(section.items) == len(sources) else []
+            if not descriptions:
+                story.extend(para(item) for item in section.items)
             for (resource, snapshot, url), number in sources.items():
-                story.append(para(f"[{number}] {resource} · {snapshot}", "muted"))
+                description = (
+                    descriptions[number - 1] if descriptions else f"{resource} · {snapshot}"
+                )
                 safe = official_url(url, fetch=True)
-                link = f'<link href="{escape(safe, quote=True)}" color="#12686A">'
+                link = f'<link href="{escape(safe, quote=True)}" color="{accent_hex}">'
                 link += escape(words["source_note"]) + "</link>"
-                story.append(Paragraph(link, styles["body"]))
+                story.append(
+                    KeepTogether(
+                        [
+                            para(f"[{number}] {description}"),
+                            Paragraph(link, styles["body"]),
+                        ]
+                    )
+                )
+        else:
+            story.extend(para(item) for item in section.items)
         story.append(Spacer(1, 5))
+
+    # Fixed metadata: the same report renders the same PDF, dated by its sources.
+    stamp = report.timeline.retrieved_to.astimezone(UTC).strftime("D:%Y%m%d%H%M%S+00'00'")
 
     def page(canvas, document):
         check_time()
+        canvas.setDateFormatter(lambda *_: stamp)
         if document.page > MAX_PAGES:
             raise ValueError("PDF exceeds the 24-page output limit")
         canvas.setTitle(report.title)
         canvas.setAuthor("tuik-mcp")
+        if theme is not None and theme.header:
+            canvas.setFont(BOLD, 9)
+            canvas.setFillColor(accent)
+            canvas.drawString(MARGIN, A4[1] - 26, theme.header)
+        if logo is not None:
+            canvas.drawImage(
+                logo_reader,
+                A4[0] - MARGIN - logo_width,
+                A4[1] - 31,
+                width=logo_width,
+                height=logo_height,
+                mask="auto",
+            )
         canvas.setStrokeColor(RULE)
         canvas.line(MARGIN, 43, A4[0] - MARGIN, 43)
         canvas.setFont(FONT, 8)
@@ -409,11 +461,24 @@ def render_pdf(canonical_json: bytes) -> bytes:
 
     out = LimitedBuffer()
     pdf = SimpleDocTemplate(
-        out, pagesize=A4, rightMargin=MARGIN, leftMargin=MARGIN, topMargin=42, bottomMargin=56
+        out,
+        pagesize=A4,
+        rightMargin=MARGIN,
+        leftMargin=MARGIN,
+        topMargin=42,
+        bottomMargin=56,
+        invariant=1,
     )
     try:
         pdf.build(story, onFirstPage=page, onLaterPages=page, canvasmaker=Canvas)
     except (ValueError, LayoutError) as exc:
         raise SourceError("pdf_render_limit", str(exc), report.source_url) from exc
     check_time()
-    return out.getvalue()
+    blank = b"0" * 32
+    content, found = DOCUMENT_ID.subn(
+        rb"\g<1>" + blank + rb"\g<3>" + blank + rb"\g<4>", out.getvalue()
+    )
+    if found != 1:
+        raise ValueError("PDF document ID was not fixed")
+    digest = hashlib.md5(content, usedforsecurity=False).hexdigest().encode()
+    return DOCUMENT_ID.sub(rb"\g<1>" + digest + rb"\g<3>" + digest + rb"\g<4>", content)
