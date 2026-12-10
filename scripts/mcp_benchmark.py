@@ -71,7 +71,8 @@ def supports_budget() -> bool:
         )
     except (OSError, subprocess.TimeoutExpired):
         return False
-    return help_output.returncode == 0 and "--max-budget-usd" in help_output.stdout
+    required = {"--max-budget-usd", "--bare", "--setting-sources"}
+    return help_output.returncode == 0 and required <= set(help_output.stdout.split())
 
 
 def run_one(args, condition: str, prompt: dict) -> dict:
@@ -82,12 +83,25 @@ def run_one(args, condition: str, prompt: dict) -> dict:
                "--append-system-prompt", SYSTEM.format(today=args.today),
                *condition_args(condition, out)]  # fmt: skip
     if args.max_budget_usd is not None:
-        command.extend(("--max-budget-usd", str(args.max_budget_usd)))
+        command.extend(
+            ("--bare", "--setting-sources", "", "--max-budget-usd", str(args.max_budget_usd))
+        )
+    if args.scored:
+        # The external guard owns the shared billing ledger and the restricted credentials.
+        command = [
+            str(args.budget_guard),
+            "--run-usd",
+            "0.75",
+            "--client-usd",
+            "54",
+            "--",
+            *command,
+        ]
     start = time.monotonic()
     try:
         # Each run starts without files left by other runs in its working directory.
         with (
-            tempfile.TemporaryDirectory(dir=out / "work") as work,
+            tempfile.TemporaryDirectory(prefix="tuik-benchmark-") as work,
             target.open("w", encoding="utf-8") as stream,
         ):
             status = subprocess.run(
@@ -96,17 +110,56 @@ def run_one(args, condition: str, prompt: dict) -> dict:
             ).returncode  # fmt: skip
     except subprocess.TimeoutExpired:
         status = "timeout"
+    except OSError:
+        status = "launch_error"
     meta = {"condition": condition, "id": prompt["id"], "status": status,
             "wall_seconds": round(time.monotonic() - start, 1)}  # fmt: skip
     if args.max_budget_usd is not None:
         meta["max_budget_usd"] = args.max_budget_usd
+        meta["scored"] = args.scored
+    if args.scored and status == 0:
+        result = summarize_run(target)
+        cost = result["cost_usd"]
+        meta["cost_usd"] = cost
+        if type(cost) not in (int, float) or not 0 <= cost <= 0.75:
+            meta["status"] = "invalid_or_excess_cost"
+        elif result["is_error"] or result["result_subtype"] != "success":
+            meta["status"] = "client_error"
     print(json.dumps(meta), flush=True)
     return meta
 
 
 def run(args) -> int:
+    if Path(tempfile.gettempdir()).resolve().is_relative_to(ROOT):
+        print("Choose a temporary directory outside the checkout.", file=sys.stderr)
+        return 2
+    if args.scored:
+        guard = args.budget_guard
+        if (
+            not guard
+            or not guard.is_absolute()
+            or not guard.is_file()
+            or not os.access(guard, os.X_OK)
+        ):
+            print("Scored runs require an absolute executable --budget-guard.", file=sys.stderr)
+            return 2
+        if (
+            args.max_budget_usd is None
+            or args.max_budget_usd >= 0.75
+            or not 0 < args.timeout <= 120
+        ):
+            print("Use a threshold below USD 0.75 and a timeout at most 120 s.", file=sys.stderr)
+            return 2
+    prompts = json.loads(Path(args.prompts).read_text())
+    jobs = [(c, p) for c in args.conditions for p in prompts]
+    if args.scored:
+        # Count the full USD 0.75 per job, even when the CLI reports a smaller estimate.
+        keys = {(c, p["id"]) for c, p in jobs}
+        if not 1 <= len(jobs) <= 72 or len(keys) != len(jobs):
+            print("Expected 1–72 distinct scored jobs per client.", file=sys.stderr)
+            return 2
     if args.max_budget_usd is not None and not supports_budget():
-        print("Claude Code does not advertise --max-budget-usd. No runs started.", file=sys.stderr)
+        print("Claude Code lacks budget or isolation flags. No runs started.", file=sys.stderr)
         return 2
     # Absolute: a relative config path would not resolve in a run's working directory.
     out = args.out = Path(args.out).resolve()
@@ -117,14 +170,20 @@ def run(args) -> int:
             print("Use a new output directory for each budgeted run.", file=sys.stderr)
             return 2
     (out / "runs").mkdir(parents=True, exist_ok=True)
-    (out / "work").mkdir(exist_ok=True)
     write_configs(out, args.server, args.opensearch_url)
-    prompts = json.loads(Path(args.prompts).read_text())
-    jobs = [(c, p) for c in args.conditions for p in prompts]
-    # Each MCP run starts its own server with its own TÜİK pacing: keep them few.
-    with ThreadPoolExecutor(args.mcp_workers) as mcp, ThreadPoolExecutor(args.workers) as other:
-        futures = [(mcp if c == "mcp" else other).submit(run_one, args, c, p) for c, p in jobs]
-        metas = [future.result() for future in futures]
+    if args.scored:
+        metas = []
+        for condition, prompt in jobs:
+            meta = run_one(args, condition, prompt)
+            metas.append(meta)
+            if meta["status"] != 0:
+                print(f"Stopped with {len(jobs) - len(metas)} unrun jobs.", file=sys.stderr)
+                break
+    else:
+        # Each MCP run starts its own server with its own TÜİK pacing: keep them few.
+        with ThreadPoolExecutor(args.mcp_workers) as mcp, ThreadPoolExecutor(args.workers) as other:
+            futures = [(mcp if c == "mcp" else other).submit(run_one, args, c, p) for c, p in jobs]
+            metas = [future.result() for future in futures]
     (out / "run-meta.json").write_text(json.dumps(metas, indent=2))
     failed = [f"{meta['condition']}-{meta['id']}" for meta in metas if meta["status"] != 0]
     if failed:
@@ -250,13 +309,23 @@ def main(argv=None) -> int:
     run_parser.add_argument("--mcp-workers", type=int, default=2)
     run_parser.add_argument("--timeout", type=int, default=1200)
     run_parser.add_argument(
-        "--max-budget-usd", type=positive_dollars, help="Claude Code per-run spend limit in USD"
+        "--max-budget-usd",
+        type=positive_dollars,
+        help="Claude Code estimated stop threshold in USD (can overshoot)",
+    )
+    run_parser.add_argument(
+        "--scored", action="store_true", help="Apply the #85 scored-run protocol"
+    )
+    run_parser.add_argument(
+        "--budget-guard", type=Path, help="External hard-limit launcher for scored runs"
     )
     summary_parser = sub.add_parser("summarize", help="Extract tool calls, costs and answers")
     summary_parser.add_argument("--out", required=True)
     summary_parser.add_argument("--output", required=True)
     args = parser.parse_args(argv)
     if args.command == "run":
+        if args.budget_guard and not args.scored:
+            parser.error("--budget-guard requires --scored")
         unknown = set(args.conditions) - set(CONDITIONS)
         if unknown:
             parser.error(f"unknown condition(s): {sorted(unknown)}")
