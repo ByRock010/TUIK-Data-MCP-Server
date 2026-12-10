@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Preserve the authenticated hosted worker's request and parse quotas across
+  restarts on the same private volume (#103).
+
 - Recover interrupted native Sheets handoffs by their verified file ID without
   issuing a duplicate import (#108).
 
