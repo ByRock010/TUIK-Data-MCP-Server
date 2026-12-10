@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Export the 2025 ADNKS province population as a Turkish PNG or SVG map from
+  the regional comparison command. Include exact values, the İBBS–HDX
+  crosswalk and the attributed HDX boundary snapshot (#107).
+
 - Audit Natural Earth and OCHA HDX against the 81-province crosswalk and record
   a bounded HDX geometry candidate for the #107 choropleth decision.
 

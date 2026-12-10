@@ -458,6 +458,10 @@ Bundles expire after a day by default and are never refreshed in place. See
 Use `chart_options` for vector files, themes and portable plot data. Horizontal and
 ranked bars, scatter and heatmaps are also available. See the [chart contract](docs/CHARTS.md).
 
+For the 2025 ADNKS province choropleth, the checkout's
+[regional comparison command](docs/REGIONAL_TABLE.md#export-the-2025-province-map)
+exports PNG, SVG, exact TÜİK counts and the approved HDX boundary snapshot.
+
 ## Audited DataBrowser pilot
 
 `query_tuik_dimensions` inspects versioned dimension codelists and queries
