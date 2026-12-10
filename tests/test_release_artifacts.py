@@ -54,9 +54,10 @@ async def test_a_changed_pdf_cell_or_a_regressed_deck_is_refused(tmp_path):
     assert module.check_pdf(render_pdf(draft.model_dump_json().encode()), draft)["report_id_shown"]
 
     # A PDF for a different report cannot be paired with this report.json.
-    wrong_id = report.model_copy(update={"report_id": "rpt:0000000000000000"})
-    with pytest.raises(AssertionError, match="PDF report ID differs or is missing"):
-        module.check_pdf(render_pdf(wrong_id.model_dump_json().encode()), report)
+    for other_id in ("rpt:0000000000000000", report.report_id + "f"):
+        wrong_id = report.model_copy(update={"report_id": other_id})
+        with pytest.raises(AssertionError, match="PDF report ID differs or is missing"):
+            module.check_pdf(render_pdf(wrong_id.model_dump_json().encode()), report)
 
     # A KPI cell changed while the same value still appears in the summary text.
     document = json.loads(built["files"]["report.json"])

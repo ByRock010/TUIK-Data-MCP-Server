@@ -147,7 +147,8 @@ def check_pdf(content: bytes, report: Report) -> dict:
         pages = len(pdf.pages)
         for number, page in enumerate(pdf.pages, 1):
             footer = page.crop((0, page.height - PDF_FOOTER_HEIGHT, page.width, page.height))
-            assert report.report_id in (footer.extract_text() or ""), (
+            tokens = (footer.extract_text() or "").split()
+            assert [token for token in tokens if token.startswith("rpt:")] == [report.report_id], (
                 f"PDF report ID differs or is missing on page {number}"
             )
         links = [
