@@ -21,6 +21,9 @@ All notable changes to this project are documented here. The format follows
 
 - Enforce the hosted download interval across callers, redirects and HTTP retries (#103).
 
+- Make the hosted request cancellation test trigger its deadline after the
+  upstream call starts, avoiding timing-dependent CI failures.
+
 ## [0.5.0] - 2026-12-06
 
 ### Added
