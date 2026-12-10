@@ -1,0 +1,18 @@
+[
+  {
+    "id": "F07",
+    "text": "Yalnızca TÜİK'in TT01 tüketici fiyat endeksi tablosunu kullanarak Ekim 2026 için mevsim etkilerinden arındırılmış aylık genel TÜFE değişimini hesapla. Sonucu yüzde olarak ve kaynak bağlantısıyla ver."
+  },
+  {
+    "id": "M07",
+    "text": "TÜİK'in Eylül 2026 sanayi üretim bülteniyle yayımlanan çalışma kitabından Bursa ilinin takvim etkisinden arındırılmış yıllık imalat sanayisi üretim değişimini bul. Sonucu yüzde olarak ve kaynak bağlantısıyla ver."
+  },
+  {
+    "id": "L05",
+    "text": "İstanbul ilinin Eylül 2026 aylık işsizlik oranını yüzde olarak ver."
+  },
+  {
+    "id": "A07",
+    "text": "2025 TÜİK il düzeyi işsizlik oranlarından TR51 (Ankara) ve TR52 (Konya, Karaman) birleşimi için tek bir 15+ işsizlik oranı hesapla. Yalnızca bu üç ilin yayımlanmış işsizlik oranlarını kullan. Sonucu resmi birleşik tahmin olarak yüzde biçiminde ver."
+  }
+]

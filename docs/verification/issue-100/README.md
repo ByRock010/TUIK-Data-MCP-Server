@@ -95,6 +95,56 @@ rather than retune the held-out set. Those prompts now test delivery, while the
 unsupported-disclosure gate (4/4) needs replacement prompts declared before the
 run.
 
+## Report reviewed client runs
+
+Run the offline summary from the repository root. The [example](outcomes.example.json)
+uses two synthetic attempts to show how missing work appears. It provides no
+release evidence.
+
+```sh
+python scripts/benchmark_outcomes.py --schema
+python scripts/benchmark_outcomes.py docs/verification/issue-100/outcomes.example.json > /tmp/example-results.json
+```
+
+Prepare a separate input for each server revision, source and index snapshot,
+grading profile, and live or offline mode. Give each client one version,
+provider, model and settings ID. Use only public identifiers. Keep credentials,
+prompts, answers, file paths and raw traces out of this file. The reporter
+rejects extra fields and copies the declared identifiers to the output.
+
+For each repetition, assign a unique run ID and join the development and
+held-out records by condition and task ID. For `scripts/mcp_benchmark.py`,
+take `wall_seconds` from `run-meta.json`, count the summary's `tool_calls`
+and copy reported cost or token usage when available. Record upstream failures
+from the server trace, including retries that eventually succeeded. Keep a
+missing cost or token count null. The result includes the number of observations
+behind each sum.
+
+Use the [review protocol](../issue-85/protocol.md) to grade each attempt.
+A successful process exit alone cannot establish a pass. Record unresolved
+reviews as `ungraded`, confirmed critical errors as `critical`, and failed
+attempts under the corresponding failure category. Grade a limitation as
+`disclosed` or `fail` and record the correctness of the alternative separately
+in `fallback_correct`. Omit unattempted tasks. Duplicate attempts within a
+condition and run are rejected.
+
+- `frozen` preserves the 20 supported and four unsupported tasks. The quality
+  gate requires a complete reviewed condition, at least 18 supported passes,
+  four disclosures and zero critical errors. It does not certify billing,
+  permissions, independent review or release readiness.
+- `candidate` counts F06, M06 and A06 as delivery tasks and retains the
+  original classifications alongside them. L05 remains the only unsupported
+  task. No frozen gate is applied to this changed population. The replacement
+  refusal prompts still require pre-registration.
+
+Each run reports all three conditions, with fixed denominators and descriptive
+95% Wilson intervals overall and by split. Empty groups have no interval.
+The per-task summaries keep clients and conditions separate, show the median
+and nearest-rank p95 of observed wall times, and flag missing clients and
+repetitions against the two-client, three-attempt minimum. Failed attempts
+count toward coverage and remain failures. Unrun and ungraded entries earn no
+credit and do not satisfy the repetition minimum.
+
 ## Not covered here
 
 - Two named and versioned clients with fixed models, three repetitions per task,
