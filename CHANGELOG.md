@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Audit Natural Earth and OCHA HDX against the 81-province crosswalk and record
+  a bounded HDX geometry candidate for the #107 choropleth decision.
+
 ### Fixed
 
 - Preserve the authenticated hosted worker's request and parse quotas across
