@@ -34,7 +34,7 @@ async def test_every_report_file_opens_and_agrees_with_report_json(tmp_path):
         assert all(chart["embedded_data"] for chart in deck["native_charts"])
         assert brief["header_rows_repeat"] and brief["official_links"] >= 1
         assert deck["speaker_notes"] == deck["slides"]
-        assert pdf["table_rows"] == 5 and pdf["pages"] >= 1
+        assert pdf["table_rows"] == 5 and pdf["pages"] >= 1 and pdf["report_id_shown"]
 
 
 async def test_a_changed_pdf_cell_or_a_regressed_deck_is_refused(tmp_path):
@@ -49,6 +49,15 @@ async def test_a_changed_pdf_cell_or_a_regressed_deck_is_refused(tmp_path):
     report = Report.model_validate_json(built["files"]["report.json"])
     module.check_pdf(built["files"]["report.pdf"], report)
     module.check_pptx(built["files"]["report.pptx"], report)
+
+    draft = report.model_copy(update={"status": "draft"})
+    assert module.check_pdf(render_pdf(draft.model_dump_json().encode()), draft)["report_id_shown"]
+
+    # A PDF for a different report cannot be paired with this report.json.
+    for other_id in ("rpt:0000000000000000", report.report_id + "f"):
+        wrong_id = report.model_copy(update={"report_id": other_id})
+        with pytest.raises(AssertionError, match="PDF report ID differs or is missing"):
+            module.check_pdf(render_pdf(wrong_id.model_dump_json().encode()), report)
 
     # A KPI cell changed while the same value still appears in the summary text.
     document = json.loads(built["files"]["report.json"])
@@ -76,3 +85,21 @@ async def test_a_changed_pdf_cell_or_a_regressed_deck_is_refused(tmp_path):
     for edit, message in ((no_notes, "speaker notes"), (small_cell, "below 12 pt")):
         with pytest.raises(AssertionError, match=message):
             module.check_pptx(deck(edit), report)
+
+
+@pytest.mark.parametrize("count", [1, 4])
+async def test_pdf_table_keeps_repeated_label_words_separate_from_the_chart(tmp_path, count):
+    from tuik_mcp.models.report import Report
+    from tuik_mcp.reports.pdf import render_pdf
+
+    module = harness()
+    built = await module.build("en", tmp_path / "store")
+    document = json.loads(built["files"]["report.json"])
+    table = next(s["table"] for s in document["sections"] if s["table"])
+    table["rows"] = table["rows"][:count]
+    # A short table can lose a column. Repeated labels can add a spurious sixth one.
+    for index, row in enumerate(table["rows"]):
+        row["label"] = f"Annual CPI change {index}"
+    report = Report.model_validate(document)
+    content = render_pdf(report.model_dump_json().encode())
+    assert module.check_pdf(content, report)["table_rows"] == count
