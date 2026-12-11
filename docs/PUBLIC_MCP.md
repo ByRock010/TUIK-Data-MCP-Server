@@ -2,8 +2,8 @@
 
 The `tuik-mcp-public` entry point serves Streamable HTTP at `/mcp`. It exposes
 the same fifteen tools as the local server, plus the `tuik-artifact://` resource
-for saved charts, workbooks and reports. Each data result includes its source URL.
-The preview serves data without asking users to sign in.
+for saved calculations, charts, workbooks and reports. Each data result includes
+its source URL. The preview serves data without asking users to sign in.
 
 Saved artifacts are shared by everyone who can reach the server. Their IDs are
 unguessable, but anyone holding a link can read the file until it expires six
@@ -66,10 +66,12 @@ shared TÜİK pacing, outage circuit, and in-memory admission counters. The
 preview caps requests at 60/minute, 500/day, and 10,000/month. Search, resource
 details, themes and classification search are light. Every other tool is heavy:
 one heavy call runs at a time (HTTP 503 `busy` otherwise), with 150 heavy calls
-and 40 saves (reports, refreshes, workbooks and `save=true` charts) per day.
-Quota exhaustion returns HTTP 429. One artifact download runs at a time. Request
-and regular response bodies are capped at 64 KiB and 128 KiB, artifact downloads
-at 12 MiB, and outbound files at 8 MiB. Saved artifacts are capped at 128 MiB in
+and 40 saves (reports, refreshes, workbooks and calculations or charts with
+`save=true`) per day. Quota exhaustion returns HTTP 429. A chart that exceeds the
+inline response limit returns its summary with instructions for saving the image.
+One artifact download runs at a time. Request and regular response bodies are
+capped at 64 KiB and 128 KiB, artifact downloads at 12 MiB, and outbound files
+at 8 MiB. Saved artifacts are capped at 128 MiB in
 total and 16 MiB per bundle. Set `TUIK_PUBLIC_ARTIFACT_DIR` to keep them in a
 chosen directory; otherwise the worker uses a temporary directory. Counters reset on worker restart. Check Render usage and logs before
 expanding the audience.

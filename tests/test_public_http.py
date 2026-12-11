@@ -10,8 +10,10 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from tuik_mcp import public_http, server
-from tuik_mcp.http_transport import MAX_REQUEST
-from tuik_mcp.public_http import PUBLIC_TOOLS, SAVE_TOOLS, PublicBoundary, create_public_app
+from tuik_mcp.http_transport import MAX_REQUEST, MAX_RESPONSE
+from tuik_mcp.models.chart import ChartResponse
+from tuik_mcp.public_http import PUBLIC_TOOLS, PublicBoundary, create_public_app
+from tuik_mcp.services.catalog import CatalogService
 
 ORIGIN = "https://public.example.test"
 FLOW = "flow:DF_ALTINSIZ_DTH+V1.0"
@@ -52,7 +54,13 @@ async def test_public_sdk_serves_every_tool_and_shared_artifacts(tmp_path):
         assert len(tools) == 15
         assert set(tools) == set(server.mcp._tool_manager._tools)
         writers = {name for name, tool in tools.items() if not tool.annotations.readOnlyHint}
-        assert writers == SAVE_TOOLS | {"chart_tuik_data"}
+        assert writers == {
+            "build_tuik_report",
+            "calculate_tuik_series",
+            "chart_tuik_data",
+            "export_tuik_workbook",
+            "refresh_tuik_report",
+        }
         (template,) = (await session.list_resource_templates()).resourceTemplates
         assert template.uriTemplate == "tuik-artifact://{artifact_id}/{name}"
         result = await session.call_tool("search_tuik_datasets", {"query": "Altın Hariç"})
@@ -114,6 +122,82 @@ def tool_call(name, arguments):
     }
 
 
+async def test_public_can_page_through_a_snapshot_over_four_mib(tmp_path):
+    headers = ";".join(f"Column {index}" for index in range(20))
+    cells = ";".join(["test" * 8] * 19)
+    rows = (f"{index:032d};{cells}" for index in range(6000))
+    csv = ("\n".join([headers, *rows]) + "\n").encode()
+
+    def source(request):
+        if request.url.path == "/api/tr/dataflows":
+            return httpx.Response(200, content=(FIXTURES / "flows.json").read_bytes())
+        assert request.url.path.endswith("/file/csv")
+        return httpx.Response(200, content=csv, headers={"content-type": "text/csv"})
+
+    app = create_public_app(
+        ORIGIN, upstream_transport=httpx.MockTransport(source), artifact_dir=tmp_path
+    )
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=ORIGIN, headers=ACCEPT
+        ) as http,
+    ):
+        arguments = {"resource_id": FLOW, "limit": 1}
+        for index in range(2):
+            result = await http.post("/mcp", json=tool_call("get_tuik_data", arguments))
+            assert result.status_code == 200
+            page = result.json()["result"]["structuredContent"]
+            assert page["status"] == "ok", page
+            assert page["total_rows"] == 6000 and page["next_cursor"]
+            (row,) = page["rows"]
+            assert row["Column 0"] == f"{index:032d}"
+            arguments["cursor"] = page["next_cursor"]
+
+
+async def test_public_chart_keeps_its_summary_when_the_image_exceeds_the_limit(
+    tmp_path, monkeypatch
+):
+    image = b"small image"
+
+    async def render_chart(self, resource_id, *args, **kwargs):
+        return ChartResponse(
+            resource_id=resource_id,
+            source_url=ORIGIN,
+            status="ok",
+            image="image/png",
+            x_points=10,
+            warnings=["Original warning"],
+        ), image
+
+    monkeypatch.setattr(CatalogService, "chart", render_chart)
+    app = create_public_app(ORIGIN, artifact_dir=tmp_path)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=ORIGIN, headers=ACCEPT
+        ) as http,
+    ):
+        request = tool_call("chart_tuik_data", {"resource_id": FLOW, "x": ["a"], "y": ["b"]})
+        small = await http.post("/mcp", json=request)
+        assert small.status_code == 200
+        assert small.json()["result"]["content"][0]["type"] == "image"
+
+        # The PNG fits as raw bytes; base64 and the RPC response make it too large.
+        image = b"x" * (MAX_RESPONSE * 3 // 4)
+        large = await http.post("/mcp", json=request)
+        assert large.status_code == 200
+        result = large.json()["result"]
+        assert [item["type"] for item in result["content"]] == ["text"]
+        summary = result["structuredContent"]
+        assert (summary["status"], summary["x_points"]) == ("ok", 10)
+        assert summary["image"] is None and summary["artifact"] is None
+        assert summary["warnings"][0] == "Original warning"
+        assert "save=true" in summary["warnings"][1]
+        assert "save=true" in result["content"][0]["text"]
+    assert not list(tmp_path.iterdir())
+
+
 async def test_public_heavy_calls_are_serialized_and_capped(tmp_path, monkeypatch):
     started, release = asyncio.Event(), asyncio.Event()
 
@@ -149,6 +233,16 @@ async def test_public_heavy_calls_are_serialized_and_capped(tmp_path, monkeypatc
         assert saved.status_code == 429 and saved.json() == {"error": "save_limit"}
         report = await http.post("/mcp", json=tool_call("export_tuik_workbook", {}))
         assert report.json() == {"error": "save_limit"}
+        calculation = {"resource_id": FLOW, "operation": "extrema"}
+        saved_calculation = await http.post(
+            "/mcp", json=tool_call("calculate_tuik_series", {**calculation, "save": True})
+        )
+        assert saved_calculation.status_code == 429
+        assert saved_calculation.json() == {"error": "save_limit"}
+        unsaved_calculation = await http.post(
+            "/mcp", json=tool_call("calculate_tuik_series", {**calculation, "save": False})
+        )
+        assert unsaved_calculation.status_code == 200
         monkeypatch.setattr(public_http, "HEAVY_PER_DAY", 0)
         capped = await http.post("/mcp", json=tool_call("query_tuik_dimensions", {}))
         assert capped.status_code == 429 and capped.json() == {"error": "heavy_limit"}
