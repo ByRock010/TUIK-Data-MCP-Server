@@ -12,10 +12,12 @@ ground truth is a separate, documented step (docs/verification/mcp-benchmark-*.m
 
 import argparse
 import json
+import math
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -48,6 +50,31 @@ def write_configs(out: Path, server: str, opensearch_url: str | None) -> None:
     (out / "empty-mcp.json").write_text(json.dumps({"mcpServers": {}}))
 
 
+def positive_dollars(value: str) -> float:
+    try:
+        amount = float(value)
+    except ValueError:
+        amount = math.nan
+    if not math.isfinite(amount) or amount <= 0:
+        raise argparse.ArgumentTypeError("the budget must be a positive, finite USD amount")
+    return amount
+
+
+def supports_budget() -> bool:
+    try:
+        help_output = subprocess.run(
+            ["claude", "--help"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    required = {"--max-budget-usd", "--bare", "--setting-sources"}
+    return help_output.returncode == 0 and required <= set(help_output.stdout.split())
+
+
 def run_one(args, condition: str, prompt: dict) -> dict:
     out = args.out
     target = out / "runs" / f"{condition}-{prompt['id']}.jsonl"
@@ -55,34 +82,108 @@ def run_one(args, condition: str, prompt: dict) -> dict:
                "--no-session-persistence", "--output-format", "stream-json", "--verbose",
                "--append-system-prompt", SYSTEM.format(today=args.today),
                *condition_args(condition, out)]  # fmt: skip
-    work = out / "work"  # Empty: no project files, CLAUDE.md or memory to lean on.
+    if args.max_budget_usd is not None:
+        command.extend(
+            ("--bare", "--setting-sources", "", "--max-budget-usd", str(args.max_budget_usd))
+        )
+    if args.scored:
+        # The external guard owns the shared billing ledger and the restricted credentials.
+        command = [
+            str(args.budget_guard),
+            "--run-usd",
+            "0.75",
+            "--client-usd",
+            "54",
+            "--",
+            *command,
+        ]
     start = time.monotonic()
     try:
-        with target.open("w") as stream:
+        # Each run starts without files left by other runs in its working directory.
+        with (
+            tempfile.TemporaryDirectory(prefix="tuik-benchmark-") as work,
+            target.open("w", encoding="utf-8") as stream,
+        ):
             status = subprocess.run(
                 command, cwd=work, stdin=subprocess.DEVNULL, stdout=stream,
                 stderr=subprocess.DEVNULL, timeout=args.timeout, check=False,
             ).returncode  # fmt: skip
     except subprocess.TimeoutExpired:
         status = "timeout"
+    except OSError:
+        status = "launch_error"
     meta = {"condition": condition, "id": prompt["id"], "status": status,
             "wall_seconds": round(time.monotonic() - start, 1)}  # fmt: skip
+    if args.max_budget_usd is not None:
+        meta["max_budget_usd"] = args.max_budget_usd
+        meta["scored"] = args.scored
+    if args.scored and status == 0:
+        result = summarize_run(target)
+        cost = result["cost_usd"]
+        meta["cost_usd"] = cost
+        if type(cost) not in (int, float) or not 0 <= cost <= 0.75:
+            meta["status"] = "invalid_or_excess_cost"
+        elif result["is_error"] or result["result_subtype"] != "success":
+            meta["status"] = "client_error"
     print(json.dumps(meta), flush=True)
     return meta
 
 
 def run(args) -> int:
-    # Absolute: the child runs in out/work, where a relative config path would not resolve.
-    out = args.out = Path(args.out).resolve()
-    (out / "runs").mkdir(parents=True, exist_ok=True)
-    (out / "work").mkdir(exist_ok=True)
-    write_configs(out, args.server, args.opensearch_url)
+    if Path(tempfile.gettempdir()).resolve().is_relative_to(ROOT):
+        print("Choose a temporary directory outside the checkout.", file=sys.stderr)
+        return 2
+    if args.scored:
+        guard = args.budget_guard
+        if (
+            not guard
+            or not guard.is_absolute()
+            or not guard.is_file()
+            or not os.access(guard, os.X_OK)
+        ):
+            print("Scored runs require an absolute executable --budget-guard.", file=sys.stderr)
+            return 2
+        if (
+            args.max_budget_usd is None
+            or args.max_budget_usd >= 0.75
+            or not 0 < args.timeout <= 120
+        ):
+            print("Use a threshold below USD 0.75 and a timeout at most 120 s.", file=sys.stderr)
+            return 2
     prompts = json.loads(Path(args.prompts).read_text())
     jobs = [(c, p) for c in args.conditions for p in prompts]
-    # Each MCP run starts its own server with its own TÜİK pacing: keep them few.
-    with ThreadPoolExecutor(args.mcp_workers) as mcp, ThreadPoolExecutor(args.workers) as other:
-        futures = [(mcp if c == "mcp" else other).submit(run_one, args, c, p) for c, p in jobs]
-        metas = [future.result() for future in futures]
+    if args.scored:
+        # Count the full USD 0.75 per job, even when the CLI reports a smaller estimate.
+        keys = {(c, p["id"]) for c, p in jobs}
+        if not 1 <= len(jobs) <= 72 or len(keys) != len(jobs):
+            print("Expected 1–72 distinct scored jobs per client.", file=sys.stderr)
+            return 2
+    if args.max_budget_usd is not None and not supports_budget():
+        print("Claude Code lacks budget or isolation flags. No runs started.", file=sys.stderr)
+        return 2
+    # Absolute: a relative config path would not resolve in a run's working directory.
+    out = args.out = Path(args.out).resolve()
+    if args.max_budget_usd is not None:
+        try:
+            out.mkdir(parents=True, exist_ok=False)
+        except FileExistsError:
+            print("Use a new output directory for each budgeted run.", file=sys.stderr)
+            return 2
+    (out / "runs").mkdir(parents=True, exist_ok=True)
+    write_configs(out, args.server, args.opensearch_url)
+    if args.scored:
+        metas = []
+        for condition, prompt in jobs:
+            meta = run_one(args, condition, prompt)
+            metas.append(meta)
+            if meta["status"] != 0:
+                print(f"Stopped with {len(jobs) - len(metas)} unrun jobs.", file=sys.stderr)
+                break
+    else:
+        # Each MCP run starts its own server with its own TÜİK pacing: keep them few.
+        with ThreadPoolExecutor(args.mcp_workers) as mcp, ThreadPoolExecutor(args.workers) as other:
+            futures = [(mcp if c == "mcp" else other).submit(run_one, args, c, p) for c, p in jobs]
+            metas = [future.result() for future in futures]
     (out / "run-meta.json").write_text(json.dumps(metas, indent=2))
     failed = [f"{meta['condition']}-{meta['id']}" for meta in metas if meta["status"] != 0]
     if failed:
@@ -130,13 +231,15 @@ def traceable(answer: str, evidence: str) -> dict:
 
 
 def summarize_run(path: Path) -> dict:
-    calls, results, final = [], {}, {}
+    calls, results, final, init = [], {}, {}, {}
     for line in path.read_text().splitlines():
         try:
             event = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if event.get("type") == "assistant":
+        if event.get("type") == "system" and event.get("subtype") == "init":
+            init = event
+        elif event.get("type") == "assistant":
             for block in event["message"].get("content", []):
                 if block.get("type") in ("tool_use", "server_tool_use"):
                     calls.append({"id": block.get("id"), "name": block["name"],
@@ -163,9 +266,13 @@ def summarize_run(path: Path) -> dict:
     return {
         "condition": condition,
         "id": prompt_id,
+        "client_version": init.get("claude_code_version"),
+        "model": init.get("model"),
+        "result_subtype": final.get("subtype"),
         "num_turns": final.get("num_turns"),
         "duration_s": round((final.get("duration_ms") or 0) / 1000, 1),
         "cost_usd": final.get("total_cost_usd"),
+        "usage": final.get("usage"),
         "stop_reason": final.get("stop_reason"),
         "is_error": final.get("is_error"),
         "tool_calls": calls,
@@ -201,11 +308,24 @@ def main(argv=None) -> int:
     run_parser.add_argument("--workers", type=int, default=6)
     run_parser.add_argument("--mcp-workers", type=int, default=2)
     run_parser.add_argument("--timeout", type=int, default=1200)
+    run_parser.add_argument(
+        "--max-budget-usd",
+        type=positive_dollars,
+        help="Claude Code estimated stop threshold in USD (can overshoot)",
+    )
+    run_parser.add_argument(
+        "--scored", action="store_true", help="Apply the #85 scored-run protocol"
+    )
+    run_parser.add_argument(
+        "--budget-guard", type=Path, help="External hard-limit launcher for scored runs"
+    )
     summary_parser = sub.add_parser("summarize", help="Extract tool calls, costs and answers")
     summary_parser.add_argument("--out", required=True)
     summary_parser.add_argument("--output", required=True)
     args = parser.parse_args(argv)
     if args.command == "run":
+        if args.budget_guard and not args.scored:
+            parser.error("--budget-guard requires --scored")
         unknown = set(args.conditions) - set(CONDITIONS)
         if unknown:
             parser.error(f"unknown condition(s): {sorted(unknown)}")

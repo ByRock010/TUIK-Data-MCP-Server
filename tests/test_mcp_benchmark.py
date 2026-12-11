@@ -63,7 +63,7 @@ def test_relative_output_directory_reaches_the_child_and_failures_set_the_exit_c
         "#!/bin/sh\n"
         'while [ "$#" -gt 0 ]; do [ "$1" = "--mcp-config" ] && config="$2"; shift; done\n'
         'cat "$config" > /dev/null || exit 2\n'
-        'case "$PWD" in */work) echo \'{"type":"result","result":"ok"}\';; *) exit 3;; esac\n'
+        'case "$PWD" in */tuik-*) echo \'{"type":"result","result":"ok"}\';; *) exit 3;; esac\n'
     )
     stub.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
@@ -83,7 +83,8 @@ def test_relative_output_directory_reaches_the_child_and_failures_set_the_exit_c
 
 def test_summarize_run_extracts_calls_errors_cost_and_answer(tmp_path):
     events = [
-        {"type": "system", "subtype": "init"},
+        {"type": "system", "subtype": "init", "model": "fixture-model",
+         "claude_code_version": "2.1.284"},
         {"type": "assistant", "message": {"content": [
             {"type": "tool_use", "id": "a", "name": "mcp__tuik__search_tuik",
              "input": {"query": "işsizlik"}},
@@ -97,7 +98,8 @@ def test_summarize_run_extracts_calls_errors_cost_and_answer(tmp_path):
              "content": '{"status":"error","code":"invalid_filters"}'},
         ]}},
         {"type": "result", "result": "Oran %8,4 oldu.", "num_turns": 3, "duration_ms": 2500,
-         "total_cost_usd": 0.12, "stop_reason": "end_turn", "is_error": False},
+         "total_cost_usd": 0.12, "stop_reason": "end_turn", "is_error": False, "subtype": "success",
+         "usage": {"input_tokens": 100, "output_tokens": 40}},
     ]  # fmt: skip
     path = tmp_path / "mcp-P01.jsonl"
     path.write_text("\n".join(json.dumps(e) for e in events) + "\nnot json\n")
@@ -109,6 +111,12 @@ def test_summarize_run_extracts_calls_errors_cost_and_answer(tmp_path):
     ]
     assert run["tool_errors"] == 1 and run["cost_usd"] == 0.12 and run["duration_s"] == 2.5
     assert run["numbers"] == {"total": 1, "found": 1, "missing": []}
+    assert (run["client_version"], run["model"], run["result_subtype"]) == (
+        "2.1.284",
+        "fixture-model",
+        "success",
+    )
+    assert run["usage"] == {"input_tokens": 100, "output_tokens": 40}
 
 
 def test_conditions_expose_only_their_tools(tmp_path):
@@ -124,3 +132,120 @@ def test_conditions_expose_only_their_tools(tmp_path):
 def test_unknown_condition_is_rejected():
     with pytest.raises(SystemExit):
         benchmark.main(["run", "--prompts", "p.json", "--out", "o", "--conditions", "mcp,gpt"])
+
+
+def test_budgeted_runs_check_support_and_use_separate_empty_directories(tmp_path, monkeypatch):
+    prompts = tmp_path / "prompts.json"
+    prompts.write_text(json.dumps([{"id": "A", "text": "one"}, {"id": "B", "text": "two"}]))
+    out = tmp_path / "output"
+    arguments = [
+        "run", "--prompts", str(prompts), "--out", str(out), "--conditions", "closed",
+        "--workers", "1", "--timeout", "120", "--max-budget-usd", "0.75",
+    ]  # fmt: skip
+    (tmp_path / "CLAUDE.md").write_text("Never read me")
+    monkeypatch.setattr(benchmark, "ROOT", tmp_path)
+    runs = []
+    supports = False
+
+    def fake_run(command, **options):
+        if command == ["claude", "--help"]:
+            output = "--max-budget-usd --bare --setting-sources" if supports else "--max-budget-usd"
+            return benchmark.subprocess.CompletedProcess(command, 0, stdout=output)
+        cwd = Path(options["cwd"])
+        assert not list(cwd.iterdir())
+        assert tmp_path not in cwd.resolve().parents
+        assert "--bare" in command
+        assert command[command.index("--setting-sources") + 1] == ""
+        assert cwd not in runs
+        runs.append(cwd)
+        (cwd / "generated-file").touch()
+        assert command[command.index("--max-budget-usd") + 1] == "0.75"
+        assert options["timeout"] == 120
+        return benchmark.subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(benchmark.subprocess, "run", fake_run)
+    assert benchmark.main(arguments) == 2
+    assert not out.exists() and not runs
+
+    supports = True
+    assert benchmark.main(arguments) == 0
+    assert len(runs) == 2 and all(not path.exists() for path in runs)
+    meta = json.loads((out / "run-meta.json").read_text())
+    assert [r["max_budget_usd"] for r in meta] == [0.75, 0.75]
+    assert benchmark.main(arguments) == 2
+    assert len(runs) == 2
+
+
+@pytest.mark.parametrize("amount", ["0", "-1", "nan", "inf", "unknown"])
+def test_invalid_budget_is_rejected(amount):
+    with pytest.raises(benchmark.argparse.ArgumentTypeError):
+        benchmark.positive_dollars(amount)
+
+
+def scored_args(tmp_path, count=2):
+    prompts = tmp_path / "prompts.json"
+    prompts.write_text(json.dumps([{"id": f"A{i}", "text": "test"} for i in range(count)]))
+    return [
+        "run", "--scored", "--prompts", str(prompts), "--conditions", "closed",
+        "--out", str(tmp_path / "output"), "--timeout", "120", "--max-budget-usd", "0.60",
+    ]  # fmt: skip
+
+
+def test_scored_preflight_refuses_without_guard_headroom_or_capacity(tmp_path, monkeypatch):
+    def unexpected(*args, **kwargs):
+        pytest.fail("no client or guard should launch")
+
+    monkeypatch.setattr(benchmark.subprocess, "run", unexpected)
+    args = scored_args(tmp_path)
+    assert benchmark.main(args) == 2
+    guard = ["--budget-guard", str(Path(benchmark.sys.executable).resolve())]
+    assert benchmark.main([*args, *guard, "--max-budget-usd", "0.75"]) == 2
+    assert benchmark.main([*args, *guard, "--timeout", "121"]) == 2
+    assert benchmark.main([*args, *guard, "--conditions", "closed,closed"]) == 2
+    assert benchmark.main([*scored_args(tmp_path, 73), *guard]) == 2
+    assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.parametrize(
+    ("code", "cost", "subtype", "expected"),
+    [
+        (1, None, None, 1),
+        (0, None, "success", "invalid_or_excess_cost"),
+        (0, 0.76, "success", "invalid_or_excess_cost"),
+        (0, 0.62, "error_max_budget_usd", "client_error"),
+        (0, 0.61, "success", 0),
+    ],
+)
+def test_scored_jobs_only_launch_through_guard_and_stop_on_error(
+    tmp_path, monkeypatch, code, cost, subtype, expected
+):
+    guard = str(Path(benchmark.sys.executable).resolve())
+    calls = []
+
+    def fake_run(command, **options):
+        assert command[:7] == [guard, "--run-usd", "0.75", "--client-usd", "54", "--", "claude"]
+        assert "--bare" in command
+        calls.append(command)
+        if subtype:
+            event = {
+                "type": "result",
+                "total_cost_usd": cost,
+                "subtype": subtype,
+                "is_error": False,
+            }
+            options["stdout"].write(json.dumps(event))
+        return benchmark.subprocess.CompletedProcess(command, code)
+
+    monkeypatch.setattr(benchmark, "supports_budget", lambda: True)
+    monkeypatch.setattr(benchmark.subprocess, "run", fake_run)
+    assert benchmark.main([*scored_args(tmp_path), "--budget-guard", guard]) == int(expected != 0)
+    metas = json.loads((tmp_path / "output" / "run-meta.json").read_text())
+    assert len(calls) == len(metas) == (2 if expected == 0 else 1)
+    assert metas[0]["status"] == expected and metas[0]["scored"]
+
+
+def test_checkout_local_temp_root_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(benchmark, "ROOT", tmp_path)
+    monkeypatch.setattr(benchmark.tempfile, "gettempdir", lambda: str(tmp_path / "tmp"))
+    assert benchmark.main(scored_args(tmp_path) + ["--budget-guard", benchmark.sys.executable]) == 2
+    assert not (tmp_path / "output").exists()

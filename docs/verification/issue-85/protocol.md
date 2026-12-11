@@ -61,11 +61,37 @@ setup time and visual usability require their own run.
 Export only ID and prompt text from the development or held-out split to the
 existing `scripts/mcp_benchmark.py` runner. Preserve the current condition
 configs, event streams and summary, with an empty per-run work directory.
-Pass the frozen date and server executable. For a scored run, extend
-`run_one` to pass Claude Code's `--max-budget-usd` and use its existing per-run
-timeout. Refuse conditions whose permissions or budget enforcement cannot
-be verified. Add client, provider/model ID, server SHA, fixture and search-index
-hash, cold/warm state, permissions, and artifact IDs/hashes as sidecar fields.
+Pass the frozen date and an absolute server executable. Budgeted runs use
+a fresh system temporary directory outside the repository, `--bare` and
+`--setting-sources ""` to exclude checkout instructions and local settings.
+Bare mode requires explicit provider credentials. The runner checks CLI
+support first. See the [CLI reference](https://code.claude.com/docs/en/cli-reference).
+
+For a scored Claude Code batch, use `--scored --budget-guard /absolute/path/to/guard
+--max-budget-usd 0.60 --timeout 120`. The USD 0.60 threshold leaves headroom.
+Claude Code can overshoot its estimate and billing can differ. Runs without
+`--scored` are exploratory and cannot establish compliance with the caps.
+
+The operator must supply and independently verify a hard-limit launcher.
+The runner invokes it as `guard --run-usd 0.75 --client-usd 54 -- claude ...`.
+Before starting the command, the guard must atomically reserve USD 0.75 from
+the same client ledger across all splits of the batch. It must restrict the
+child to credentials with that hard allowance, prevent fallback billing,
+forward the event stream unchanged and exit nonzero on refusal or failure.
+Keep the reservation on timeouts and uncertain charges. A fresh output
+directory must never reset that ledger. Check refusal with an exhausted
+allowance before a scored run. The runner checks executability only. No
+billing integration ships here, so scored acceptance remains pending until
+a verified guard is available.
+
+The runner admits at most 72 distinct jobs, runs them serially and stops
+before the next job on refusal, timeout, client error, missing cost or an
+estimate above USD 0.75. Review the remaining task IDs against the matrix.
+Use a new output directory for each repetition. The summary records the client
+version, model, token usage, and terminal result reported by the client. Verify
+permissions and budget enforcement for each condition. Record server SHA,
+fixture and search-index hashes, cold/warm state, permissions, and artifact
+IDs and hashes as sidecar fields.
 Keep rubrics out of model-visible inputs. Use precise numeric checks and source
 locators to assist grading. Treat model-assisted judgments as provisional.
 
