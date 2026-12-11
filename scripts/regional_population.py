@@ -1,10 +1,11 @@
-"""Save an audited annual province population comparison from TÜİK."""
+"""Save an audited annual province population comparison or 2025 choropleth from TÜİK."""
 
 import argparse
 import asyncio
 import hashlib
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from tuik_mcp.artifacts import ArtifactError, ArtifactInput, ArtifactStore, PendingFile
@@ -15,6 +16,8 @@ from tuik_mcp.models.common import now
 from tuik_mcp.parsers.errors import ParseError
 from tuik_mcp.parsers.limits import ParseLimits
 from tuik_mcp.parsers.spreadsheet import Sheet, load_sheets
+from tuik_mcp.province_map import YEAR as MAP_YEAR
+from tuik_mcp.province_map import map_files
 from tuik_mcp.services.calculations import csv_bytes
 from tuik_mcp.services.files import finish_worker
 from tuik_mcp.utils.normalization import turkish_casefold
@@ -78,10 +81,20 @@ def province_rows(sheet: Sheet, year: int, region_by_label: dict[str, str]):
     return rows, national
 
 
-async def compare(year: int, codes: list[str], http: HttpClient, store: ArtifactStore):
+async def compare(
+    year: int, codes: list[str], http: HttpClient, store: ArtifactStore, *, with_map: bool = False
+):
+    if with_map and (year != MAP_YEAR or codes):
+        raise ValueError(
+            "The map supports only annual 2025 ADNKS total resident population "
+            "for all 81 İBBS level 3 provinces; omit --province."
+        )
     audit = json.loads(AUDIT.read_text(encoding="utf-8"))
     crosswalk = [
-        {key: row[key] for key in ("ibbs3", "ibbs2", "official_label")}
+        {
+            **{key: row[key] for key in ("ibbs3", "ibbs2", "official_label")},
+            **({"hdx_adm1": f"TUR.{int(row['cip_province']):03}"} if with_map else {}),
+        }
         for row in audit["crosswalk"]
     ]
     by_label = {turkish_casefold(row["official_label"]): row["ibbs3"] for row in crosswalk}
@@ -134,91 +147,125 @@ async def compare(year: int, codes: list[str], http: HttpClient, store: Artifact
         "rows": rows,
         "national_reference": national,
     }
-    manifest = await store.create(
-        kind="regional_comparison",
-        title=f"TÜİK province population, {year}",
-        citation=f"TÜİK, {TITLE}. {bulletin.source_url}",
-        inputs=[
+    citation = f"TÜİK, {TITLE}. {bulletin.source_url}"
+    transformations = ["Match audited province labels to İBBS level 3, edition 164."]
+    inputs = [
+        ArtifactInput(
+            resource_id=link.resource_id,
+            source_url=bulletin.source_url,
+            file_url=link.source_url,
+            format="xls",
+            retrieved_at=retrieved_at,
+            publication_date=bulletin.publication_date,
+            sha256=digest,
+            size=len(body),
+            selection={"sheet": SHEET, "period": year, "ibbs3": [row["ibbs3"] for row in rows]},
+        )
+    ]
+    files = [
+        PendingFile(
+            name="population.json",
+            role="data",
+            mime_type="application/json",
+            content=json_bytes(result),
+        ),
+        PendingFile(
+            name="population.csv",
+            role="output",
+            mime_type="text/csv",
+            content=csv_bytes(
+                [
+                    "ibbs3",
+                    "province",
+                    "year",
+                    "unit",
+                    "population",
+                    *(["status"] if with_map else []),
+                    "source_cell",
+                    "publication_date",
+                    "snapshot_id",
+                    "source_url",
+                ],
+                [
+                    [
+                        row["ibbs3"],
+                        row["province"],
+                        year,
+                        "persons",
+                        row["population"],
+                        *([row["status"]] if with_map else []),
+                        row["source_cell"],
+                        bulletin.publication_date,
+                        result["snapshot_id"],
+                        bulletin.source_url,
+                    ]
+                    for row in rows
+                ],
+            ),
+        ),
+        PendingFile(
+            name="crosswalk.json",
+            role="data",
+            mime_type="application/json",
+            content=json_bytes(
+                {
+                    "source_url": CLASSIFICATION_URL,
+                    "edition": 164,
+                    "classification_sha256": audit["inputs"]["ibbs.json"]["sha256"],
+                    "audit_date": "2026-11-23",
+                    "rows": crosswalk,
+                }
+            ),
+        ),
+    ]
+    if with_map:
+        extra, boundary = await finish_worker(
+            map_files,
+            rows,
+            resource_id=link.resource_id,
+            source_url=bulletin.source_url,
+            retrieved_at=retrieved_at,
+            snapshot_id=result["snapshot_id"],
+        )
+        files.extend(extra)
+        citation += (
+            f" Boundaries: {boundary['dataset']}. {boundary['credit']} "
+            f"{boundary['source_url']} {boundary['license']}: {boundary['license_url']}"
+        )
+        inputs.append(
             ArtifactInput(
-                resource_id=link.resource_id,
-                source_url=bulletin.source_url,
-                file_url=link.source_url,
-                format="xls",
-                retrieved_at=retrieved_at,
-                publication_date=bulletin.publication_date,
-                sha256=digest,
-                size=len(body),
-                selection={"sheet": SHEET, "period": year, "ibbs3": [row["ibbs3"] for row in rows]},
+                resource_id=boundary["version"],
+                source_url=boundary["source_url"],
+                file_url=boundary["archive_url"],
+                format="zip",
+                retrieved_at=datetime.fromisoformat(boundary["audited_on"] + "T00:00:00+00:00"),
+                sha256=boundary["archive_sha256"],
+                size=boundary["archive_bytes"],
+                selection={**boundary, "retrieval_precision": "day"},
+                retention_note="The derived snapshot is bundled as province-boundaries.geojson.",
             )
-        ],
-        files=[
-            PendingFile(
-                name="population.json",
-                role="data",
-                mime_type="application/json",
-                content=json_bytes(result),
-            ),
-            PendingFile(
-                name="population.csv",
-                role="output",
-                mime_type="text/csv",
-                content=csv_bytes(
-                    [
-                        "ibbs3",
-                        "province",
-                        "year",
-                        "unit",
-                        "population",
-                        "source_cell",
-                        "publication_date",
-                        "snapshot_id",
-                        "source_url",
-                    ],
-                    [
-                        [
-                            row["ibbs3"],
-                            row["province"],
-                            year,
-                            "persons",
-                            row["population"],
-                            row["source_cell"],
-                            bulletin.publication_date,
-                            result["snapshot_id"],
-                            bulletin.source_url,
-                        ]
-                        for row in rows
-                    ],
-                ),
-            ),
-            PendingFile(
-                name="crosswalk.json",
-                role="data",
-                mime_type="application/json",
-                content=json_bytes(
-                    {
-                        "source_url": CLASSIFICATION_URL,
-                        "edition": 164,
-                        "classification_sha256": audit["inputs"]["ibbs.json"]["sha256"],
-                        "audit_date": "2026-11-23",
-                        "rows": crosswalk,
-                    }
-                ),
-            ),
-        ],
+        )
+        transformations.append(boundary["modifications"])
+    manifest = await store.create(
+        kind="regional_choropleth" if with_map else "regional_comparison",
+        title=f"TÜİK province population, {year}",
+        citation=citation,
+        inputs=inputs,
+        files=files,
         sources={0: ("population-source.xls", "application/vnd.ms-excel", body)},
-        transformations=["Match audited province labels to İBBS level 3, edition 164."],
+        transformations=transformations,
     )
     return store.summary(manifest)
 
 
-async def run(year: int, codes: list[str]):
+async def run(year: int, codes: list[str], *, with_map: bool = False):
     settings = Settings.from_env()
     capped = settings.model_copy(
         update={"max_response_bytes": min(settings.max_response_bytes, MAX_SOURCE_BYTES)}
     )
     http = HttpClient(capped)
     try:
-        return await compare(year, codes, http, ArtifactStore(settings))
+        return await compare(year, codes, http, ArtifactStore(settings), with_map=with_map)
     finally:
         await http.close()
 
@@ -232,9 +279,10 @@ def main(argv=None) -> int:
         default=[],
         help="İBBS level 3 code. Repeat for each province.",
     )
+    parser.add_argument("--map", action="store_true", help="Render all 81 provinces for 2025.")
     args = parser.parse_args(argv)
     try:
-        summary = asyncio.run(run(args.year, args.province))
+        summary = asyncio.run(run(args.year, args.province, with_map=args.map))
     except (ValueError, OSError, SourceError, ArtifactError, ParseError) as exc:
         print(str(exc), file=sys.stderr)
         return 1

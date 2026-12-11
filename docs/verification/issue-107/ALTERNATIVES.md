@@ -3,11 +3,9 @@
 9 December 2026 · [Regional boundary ADR](../../adr/0007-regional-data-and-boundaries.md)
 
 Both candidates join all 81 province codes to the official İBBS level 3
-crosswalk in the ADR. Use Natural Earth for comparing geometry and HDX COD-AB
-v01 as the candidate for the owner to review. The HDX candidate has a documented
-geometry vintage and a redistributable licence with attribution. Its official
-vintage still needs to be accepted for the observation years before enabling
-exports.
+crosswalk in the ADR. The audited 500 m HDX COD-AB v01 layer was accepted
+on 10 December 2026 for thematic maps of the annual 2025 ADNKS total
+resident population. The map uses the version and attribution recorded here.
 
 | Candidate | Coordinate positions | Compact GeoJSON | Geometry QA |
 | --- | ---: | ---: | --- |
@@ -73,5 +71,8 @@ cmp /tmp/alternative-audit.json docs/verification/issue-107/alternatives-2026-12
 
 The evidence includes archive and payload SHA-256 hashes and the geometry
 library versions. Identical inputs and versions should reproduce the evidence.
-Any changed payload digest needs a new review. The repository retains the
-evidence and audit code. Map delivery remains gated by the ADR.
+Any changed payload digest needs a new review. To regenerate the bundled
+gzip, pass `--export-hdx src/tuik_mcp/data/hdx-tur-adm1-v01.geojson.gz` to the
+same audit command. The approved archive and payload digests are checked
+before writing the derivative. The uncompressed GeoJSON is the hashed
+payload used by the map.

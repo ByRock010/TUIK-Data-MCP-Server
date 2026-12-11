@@ -1,6 +1,7 @@
 """Audit Natural Earth and HDX ADM1 archives against the province contract."""
 
 import argparse
+import gzip
 import json
 import re
 import unicodedata
@@ -23,6 +24,8 @@ WGS84_WKT = (
 PROJECTION = "EPSG:3035"
 TOLERANCES_M = (100, 250, 500, 1000, 1500, 2000)
 ARCHIVE_LIMIT = 32 * 1024 * 1024
+HDX_ARCHIVE_SHA256 = "951b12e93a08464130a0ebd4c7aa85b293a85e29bee0555955dcd0a615e5de96"
+HDX_PAYLOAD_SHA256 = "557a4f006716731bd726e226df19fa0a52d9f5567c05c1e51c53ae6bb41481e2"
 
 
 def archive_bytes(path):
@@ -77,8 +80,7 @@ def join(rows, by_number, pattern):
     )
 
 
-def geometry_qa(joined, geometries):
-    """Evaluate the compact payload that a reviewed map would consume."""
+def feature_collection(joined, geometries):
     features = [
         {
             "type": "Feature",
@@ -92,6 +94,12 @@ def geometry_qa(joined, geometries):
         ensure_ascii=False,
         separators=(",", ":"),
     ).encode()
+    return features, payload
+
+
+def geometry_qa(joined, geometries):
+    """Evaluate the compact payload that a reviewed map would consume."""
+    features, payload = feature_collection(joined, geometries)
     invalid = [
         code
         for code, geometry in zip(joined, geometries, strict=True)
@@ -194,7 +202,7 @@ def hdx(body, catalogue):
     )
 
 
-def simplified_hdx(joined, geometries):
+def simplified_hdx(joined, geometries, *, export=None):
     import pyproj
 
     if not shapely.coverage_is_valid(geometries):
@@ -218,11 +226,19 @@ def simplified_hdx(joined, geometries):
             }
         )
         if qa["passes_geometry"]:
+            if export is not None:
+                if tolerance != 500 or qa["payload"]["sha256"] != HDX_PAYLOAD_SHA256:
+                    raise ValueError("Simplification differs from the approved boundary payload")
+                _, payload = feature_collection(joined, rounded)
+                export.write_bytes(gzip.compress(payload, mtime=0))
             break
+    else:
+        if export is not None:
+            raise ValueError("No HDX simplification passed the geometry audit")
     return {"projection": PROJECTION, "coordinate_decimals": 6, "trials": trials}
 
 
-def audit(directory):
+def audit(directory, *, export_hdx=None):
     import pyproj
     import shapefile
 
@@ -232,6 +248,8 @@ def audit(directory):
     }
     earth_archive = archive_bytes(directory / "natural-earth.zip")
     hdx_archive = archive_bytes(directory / "hdxtur.zip")
+    if export_hdx is not None and digest(hdx_archive)["sha256"] != HDX_ARCHIVE_SHA256:
+        raise ValueError("Archive differs from the approved HDX source")
     earth_version, earth_rows = natural_earth(earth_archive)
     hdx_meta, hdx_rows = hdx(
         hdx_archive, json.loads((directory / "cod-ab-metadata.json").read_text(encoding="utf-8"))
@@ -259,12 +277,20 @@ def audit(directory):
             "source_geometry": geometry_qa(joined, geometries),
         }
         if name == "hdx":
-            result[name]["simplification"] = simplified_hdx(joined, geometries)
+            result[name]["simplification"] = simplified_hdx(joined, geometries, export=export_hdx)
     return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input_directory", type=Path)
+    parser.add_argument("--export-hdx", type=Path, help="Save the verified 500 m GeoJSON as gzip")
     args = parser.parse_args()
-    print(json.dumps(audit(args.input_directory), ensure_ascii=False, indent=2, sort_keys=True))
+    print(
+        json.dumps(
+            audit(args.input_directory, export_hdx=args.export_hdx),
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+        )
+    )
