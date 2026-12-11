@@ -10,6 +10,7 @@ import time
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs
 
 import httpx
@@ -479,9 +480,6 @@ async def test_abandoned_http_call_cancels_async_source(tmp_path, monkeypatch, d
         finally:
             cancelled.set()
 
-    if deadline:
-        monkeypatch.setattr(http_transport, "DEADLINE", 0.25)
-
     async with app_client(tmp_path, blocking_upstream=blocked) as (transport, _, _):
         sent = []
 
@@ -505,24 +503,40 @@ async def test_abandoned_http_call_cancels_async_source(tmp_path, monkeypatch, d
 
             await transport.app(scope, receive_body, record)
 
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url=ORIGIN, headers=ACCEPT
-        ) as client:
-            request = asyncio.create_task(
-                client.post(
-                    "/mcp", headers=headers("alice"), json=tool_call("get_tuik_data", QUERY)
+        # Keep the production timeout context, and arm it after the mock source starts.
+        request_deadline = asyncio.timeout(None) if deadline else None
+        with monkeypatch.context() as overrides:
+            if request_deadline is not None:
+                transport_asyncio = SimpleNamespace(
+                    **(vars(asyncio) | {"timeout": lambda _: request_deadline})
                 )
-            )
-            await asyncio.wait_for(started.wait(), timeout=3)
-            if deadline:
-                assert (await request).status_code == 504
-            else:
-                disconnect.set()
-                # HTTPX expects a complete ASGI response, whereas a vanished peer gets none.
-                with pytest.raises(AssertionError):
-                    await request
-                assert sent == []
-            await asyncio.wait_for(cancelled.wait(), timeout=3)
+                overrides.setattr(http_transport, "asyncio", transport_asyncio)
+
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url=ORIGIN, headers=ACCEPT
+            ) as client:
+                request = asyncio.create_task(
+                    client.post(
+                        "/mcp", headers=headers("alice"), json=tool_call("get_tuik_data", QUERY)
+                    )
+                )
+                try:
+                    await asyncio.wait_for(started.wait(), timeout=3)
+                    if request_deadline is not None:
+                        request_deadline.reschedule(asyncio.get_running_loop().time())
+                        response = await asyncio.wait_for(request, timeout=3)
+                        assert response.status_code == 504
+                        assert response.json() == {"error": "request_timeout"}
+                    else:
+                        disconnect.set()
+                        # HTTPX expects a response even though the peer has gone away.
+                        with pytest.raises(AssertionError):
+                            await asyncio.wait_for(request, timeout=3)
+                        assert sent == []
+                    await asyncio.wait_for(cancelled.wait(), timeout=3)
+                finally:
+                    request.cancel()
+                    await asyncio.gather(request, return_exceptions=True)
         monkeypatch.setattr(http_transport, "DEADLINE", 3)
         async with httpx.AsyncClient(transport=transport, base_url=ORIGIN, headers=ACCEPT) as fresh:
             result = await fresh.post(
