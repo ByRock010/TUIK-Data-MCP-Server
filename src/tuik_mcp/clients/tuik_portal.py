@@ -329,12 +329,12 @@ class TuikPortal:
 
     async def _fetch_file(self, url: str) -> httpx.Response:
         if not self.is_download(url):
-            return await self.http.request("GET", url)
+            return await self.http.request("GET", url, download=True)
         # One download at a time, spaced apart; dataflow exports are not throttled upstream.
         async with self._download_slot:
             await asyncio.sleep(max(0, self._next_download - time.monotonic()))
             try:
-                return await self.http.request("GET", url)
+                return await self.http.request("GET", url, download=True)
             finally:
                 self._next_download = (
                     time.monotonic() + self.http.settings.download_interval_seconds

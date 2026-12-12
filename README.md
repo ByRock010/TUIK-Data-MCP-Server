@@ -5,16 +5,11 @@ Kurumu (TÜİK) statistical resources. It searches the current data portal, retr
 bulletin and dataset metadata, returns bounded rows from public CSV and Excel exports, and
 verifies official table downloads. Runtime results always come from TÜİK.
 
-Version 0.4.0 prepares fifteen tools. On top of discovery, Excel/PDF reading,
-bounded queries and charts, it adds reviewed observations, auditable
-calculations, snapshot-pinned Excel workbook export, evidence-bound reports
-with PowerPoint, Word and PDF outputs, saved-report refresh and an audited
-DataBrowser pilot. See the
-[release notes](docs/releases/v0.4.0.md) for scope and upgrade details, and the
-[release checklist](docs/RELEASE_0.4.0.md) for candidate verification and the
-pending reviewed promotion and publication.
-
-For a remotely hosted preview, see [public MCP deployment](docs/PUBLIC_MCP.md).
+Version 0.5.0 adds a public Streamable HTTP preview. It now serves the same
+fifteen tools as the local server, for discovery, table and document reading,
+charts, analysis and reports, under shared daily limits. Set up a remote connector
+with the [public MCP guide](docs/PUBLIC_MCP.md). See the
+[release notes](docs/releases/v0.5.0.md) and [release checklist](docs/RELEASE_0.5.0.md).
 
 ## Implemented tools
 

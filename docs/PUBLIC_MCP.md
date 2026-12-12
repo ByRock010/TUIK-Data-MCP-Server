@@ -1,10 +1,14 @@
 # Public TÜİK MCP preview
 
 The `tuik-mcp-public` entry point serves Streamable HTTP at `/mcp`. It exposes
-TÜİK portal and dataset search, resource details, and up to 50 rows from an
-official CSV export. Each data result includes its source URL. A sampled CSV
-with more rows sets `truncated` and leaves the total row count unset. The preview
-serves data without asking users to sign in.
+the same fifteen tools as the local server, plus the `tuik-artifact://` resource
+for saved calculations, charts, workbooks and reports. Each data result includes
+its source URL. The preview serves data without asking users to sign in.
+
+Saved artifacts are shared by everyone who can reach the server. Their IDs are
+unguessable, but anyone holding a link can read the file until it expires six
+hours later. Restarting or redeploying the worker removes all of them. Do not put
+personal or confidential text in report specifications.
 
 ## Deploy on Render
 
@@ -36,6 +40,17 @@ results and request its first three CSV rows with the official source link.
 Repeat after the preview has idled. Record the client, result and published URL
 in [#103](https://github.com/ByRock010/TUIK-Data-MCP-Server/issues/103).
 
+## Published transport verification
+
+On 8 December 2026, the Python and TypeScript MCP SDKs (both 1.30.0)
+independently connected to [the deployed preview](https://tuik-mcp.onrender.com/mcp).
+Each discovered the four tools then offered, found the pinned foreign-trade dataset, opened
+its resource details, and read three CSV rows with the official TÜİK URL.
+Both initialized without a transport session ID. The Python run took 27.01 s
+and the following TypeScript run took 1.06 s. The worker's idle state was
+unobserved. The interactive ChatGPT and Claude connector checks above remain
+separate.
+
 ## Local check and limits
 
 ```sh
@@ -48,8 +63,15 @@ TUIK_PUBLIC_URL=http://127.0.0.1:8000 PORT=8000 tuik-mcp-public
 checks the configured Host and permits a supplied Origin only from that service,
 ChatGPT, or Claude. Native MCP clients may omit Origin. One worker owns the
 shared TÜİK pacing, outage circuit, and in-memory admission counters. The
-preview caps requests at 60/minute, 500/day, and 10,000/month, with one active
-CSV read and 40 CSV calls per day. Quota exhaustion returns HTTP 429. Request and
-regular response bodies are capped at 64 KiB and 128 KiB, and outbound files at
-8 MiB. Counters reset on worker restart. Check Render usage and logs before
+preview caps requests at 60/minute, 500/day, and 10,000/month. Search, resource
+details, themes and classification search are light. Every other tool is heavy:
+one heavy call runs at a time (HTTP 503 `busy` otherwise), with 150 heavy calls
+and 40 saves (reports, refreshes, workbooks and calculations or charts with
+`save=true`) per day. Quota exhaustion returns HTTP 429. A chart that exceeds the
+inline response limit returns its summary with instructions for saving the image.
+One artifact download runs at a time. Request and regular response bodies are
+capped at 64 KiB and 128 KiB, artifact downloads at 12 MiB, and outbound files
+at 8 MiB. Saved artifacts are capped at 128 MiB in
+total and 16 MiB per bundle. Set `TUIK_PUBLIC_ARTIFACT_DIR` to keep them in a
+chosen directory; otherwise the worker uses a temporary directory. Counters reset on worker restart. Check Render usage and logs before
 expanding the audience.
