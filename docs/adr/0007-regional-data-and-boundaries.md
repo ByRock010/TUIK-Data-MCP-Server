@@ -1,7 +1,7 @@
 # ADR 0007 · Regional comparisons and boundary eligibility
 
 **Status** · Proposed for review. **Audit dates** · 2026-11-23 (TÜİK) and
-2026-12-07 (GISCO), Europe/Istanbul.
+2026-12-07 (GISCO) and 2026-12-09 (alternative sources), Europe/Istanbul.
 **Tracking** · [Research #106](https://github.com/ByRock010/TUIK-Data-MCP-Server/issues/106)
 and [choropleth #107](https://github.com/ByRock010/TUIK-Data-MCP-Server/issues/107).
 
@@ -14,7 +14,12 @@ our intended delivery and passes geometry QA. The CIP province layer joins all
 81 provinces, but has four invalid features and no declared boundary vintage.
 Map acceptance requires evidence on all three points. The
 [GISCO NUTS 2024 evaluation](#gisco-nuts-2024-evaluation-2026-12-07) passes
-geometry QA but does not settle vintage or reuse terms, so the gate stays closed.
+geometry QA but does not settle vintage or reuse terms. The
+[alternative-source audit](../verification/issue-107/ALTERNATIVES.md) found
+that Natural Earth fits the geometry budget and that a simplified HDX layer
+fits with all 81 province codes. HDX is the candidate for owner review of the
+boundary date and attribution. Table comparison remains the supported output
+until that review.
 
 The inputs tested were public HTTPS responses and required no account, key or
 project-hosted service. A local or server-side table comparison needs only the

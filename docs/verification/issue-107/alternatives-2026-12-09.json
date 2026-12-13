@@ -1,0 +1,540 @@
+{
+  "geos": "3.14.1",
+  "hdx": {
+    "archive": {
+      "bytes": 18730160,
+      "sha256": "951b12e93a08464130a0ebd4c7aa85b293a85e29bee0555955dcd0a615e5de96"
+    },
+    "code_join": {
+      "TR100": "TUR.034",
+      "TR211": "TUR.059",
+      "TR212": "TUR.022",
+      "TR213": "TUR.039",
+      "TR221": "TUR.010",
+      "TR222": "TUR.017",
+      "TR310": "TUR.035",
+      "TR321": "TUR.009",
+      "TR322": "TUR.020",
+      "TR323": "TUR.048",
+      "TR331": "TUR.045",
+      "TR332": "TUR.003",
+      "TR333": "TUR.043",
+      "TR334": "TUR.064",
+      "TR411": "TUR.016",
+      "TR412": "TUR.026",
+      "TR413": "TUR.011",
+      "TR421": "TUR.041",
+      "TR422": "TUR.054",
+      "TR423": "TUR.081",
+      "TR424": "TUR.014",
+      "TR425": "TUR.077",
+      "TR510": "TUR.006",
+      "TR521": "TUR.042",
+      "TR522": "TUR.070",
+      "TR611": "TUR.007",
+      "TR612": "TUR.032",
+      "TR613": "TUR.015",
+      "TR621": "TUR.001",
+      "TR622": "TUR.033",
+      "TR631": "TUR.031",
+      "TR632": "TUR.046",
+      "TR633": "TUR.080",
+      "TR711": "TUR.071",
+      "TR712": "TUR.068",
+      "TR713": "TUR.051",
+      "TR714": "TUR.050",
+      "TR715": "TUR.040",
+      "TR721": "TUR.038",
+      "TR722": "TUR.058",
+      "TR723": "TUR.066",
+      "TR811": "TUR.067",
+      "TR812": "TUR.078",
+      "TR813": "TUR.074",
+      "TR821": "TUR.037",
+      "TR822": "TUR.018",
+      "TR823": "TUR.057",
+      "TR831": "TUR.055",
+      "TR832": "TUR.060",
+      "TR833": "TUR.019",
+      "TR834": "TUR.005",
+      "TR901": "TUR.061",
+      "TR902": "TUR.052",
+      "TR903": "TUR.028",
+      "TR904": "TUR.053",
+      "TR905": "TUR.008",
+      "TR906": "TUR.029",
+      "TRA11": "TUR.025",
+      "TRA12": "TUR.024",
+      "TRA13": "TUR.069",
+      "TRA21": "TUR.004",
+      "TRA22": "TUR.036",
+      "TRA23": "TUR.076",
+      "TRA24": "TUR.075",
+      "TRB11": "TUR.044",
+      "TRB12": "TUR.023",
+      "TRB13": "TUR.012",
+      "TRB14": "TUR.062",
+      "TRB21": "TUR.065",
+      "TRB22": "TUR.049",
+      "TRB23": "TUR.013",
+      "TRB24": "TUR.030",
+      "TRC11": "TUR.027",
+      "TRC12": "TUR.002",
+      "TRC13": "TUR.079",
+      "TRC21": "TUR.063",
+      "TRC22": "TUR.021",
+      "TRC31": "TUR.047",
+      "TRC32": "TUR.072",
+      "TRC33": "TUR.073",
+      "TRC34": "TUR.056"
+    },
+    "label_differences": [
+      {
+        "ibbs3": "TR211",
+        "official": "TEKİRDAĞ",
+        "source": "Teki̇rdağ"
+      },
+      {
+        "ibbs3": "TR212",
+        "official": "EDİRNE",
+        "source": "Edi̇rne"
+      },
+      {
+        "ibbs3": "TR213",
+        "official": "KIRKLARELİ",
+        "source": "Kirklareli̇"
+      },
+      {
+        "ibbs3": "TR221",
+        "official": "BALIKESİR",
+        "source": "Balikesi̇r"
+      },
+      {
+        "ibbs3": "TR310",
+        "official": "İZMİR",
+        "source": "İzmi̇r"
+      },
+      {
+        "ibbs3": "TR321",
+        "official": "AYDIN",
+        "source": "Aydin"
+      },
+      {
+        "ibbs3": "TR322",
+        "official": "DENİZLİ",
+        "source": "Deni̇zli̇"
+      },
+      {
+        "ibbs3": "TR331",
+        "official": "MANİSA",
+        "source": "Mani̇sa"
+      },
+      {
+        "ibbs3": "TR332",
+        "official": "AFYONKARAHİSAR",
+        "source": "Afyonkarahi̇sar"
+      },
+      {
+        "ibbs3": "TR412",
+        "official": "ESKİŞEHİR",
+        "source": "Eski̇şehir"
+      },
+      {
+        "ibbs3": "TR413",
+        "official": "BİLECİK",
+        "source": "Bi̇leci̇k"
+      },
+      {
+        "ibbs3": "TR421",
+        "official": "KOCAELİ",
+        "source": "Kocaeli̇"
+      },
+      {
+        "ibbs3": "TR622",
+        "official": "MERSİN",
+        "source": "Mersi̇n"
+      },
+      {
+        "ibbs3": "TR633",
+        "official": "OSMANİYE",
+        "source": "Osmani̇ye"
+      },
+      {
+        "ibbs3": "TR711",
+        "official": "KIRIKKALE",
+        "source": "Kirikkale"
+      },
+      {
+        "ibbs3": "TR713",
+        "official": "NİĞDE",
+        "source": "Ni̇ğde"
+      },
+      {
+        "ibbs3": "TR714",
+        "official": "NEVŞEHİR",
+        "source": "Nevşehi̇r"
+      },
+      {
+        "ibbs3": "TR715",
+        "official": "KIRŞEHİR",
+        "source": "Kirşehi̇r"
+      },
+      {
+        "ibbs3": "TR721",
+        "official": "KAYSERİ",
+        "source": "Kayseri̇"
+      },
+      {
+        "ibbs3": "TR722",
+        "official": "SİVAS",
+        "source": "Si̇vas"
+      },
+      {
+        "ibbs3": "TR813",
+        "official": "BARTIN",
+        "source": "Bartin"
+      },
+      {
+        "ibbs3": "TR822",
+        "official": "ÇANKIRI",
+        "source": "Çankiri"
+      },
+      {
+        "ibbs3": "TR823",
+        "official": "SİNOP",
+        "source": "Si̇nop"
+      },
+      {
+        "ibbs3": "TR903",
+        "official": "GİRESUN",
+        "source": "Gi̇resun"
+      },
+      {
+        "ibbs3": "TR904",
+        "official": "RİZE",
+        "source": "Ri̇ze"
+      },
+      {
+        "ibbs3": "TR905",
+        "official": "ARTVİN",
+        "source": "Artvi̇n"
+      },
+      {
+        "ibbs3": "TRA12",
+        "official": "ERZİNCAN",
+        "source": "Erzi̇ncan"
+      },
+      {
+        "ibbs3": "TRA21",
+        "official": "AĞRI",
+        "source": "Ağri"
+      },
+      {
+        "ibbs3": "TRA23",
+        "official": "IĞDIR",
+        "source": "Iğdir"
+      },
+      {
+        "ibbs3": "TRB12",
+        "official": "ELAZIĞ",
+        "source": "Elaziğ"
+      },
+      {
+        "ibbs3": "TRB13",
+        "official": "BİNGÖL",
+        "source": "Bi̇ngöl"
+      },
+      {
+        "ibbs3": "TRB14",
+        "official": "TUNCELİ",
+        "source": "Tunceli̇"
+      },
+      {
+        "ibbs3": "TRB23",
+        "official": "BİTLİS",
+        "source": "Bi̇tli̇s"
+      },
+      {
+        "ibbs3": "TRB24",
+        "official": "HAKKARİ",
+        "source": "Hakkari̇"
+      },
+      {
+        "ibbs3": "TRC11",
+        "official": "GAZİANTEP",
+        "source": "Gazi̇antep"
+      },
+      {
+        "ibbs3": "TRC12",
+        "official": "ADIYAMAN",
+        "source": "Adiyaman"
+      },
+      {
+        "ibbs3": "TRC13",
+        "official": "KİLİS",
+        "source": "Ki̇li̇s"
+      },
+      {
+        "ibbs3": "TRC21",
+        "official": "ŞANLIURFA",
+        "source": "Şanliurfa"
+      },
+      {
+        "ibbs3": "TRC22",
+        "official": "DİYARBAKIR",
+        "source": "Di̇yarbakir"
+      },
+      {
+        "ibbs3": "TRC31",
+        "official": "MARDİN",
+        "source": "Mardi̇n"
+      },
+      {
+        "ibbs3": "TRC33",
+        "official": "ŞIRNAK",
+        "source": "Şirnak"
+      },
+      {
+        "ibbs3": "TRC34",
+        "official": "SİİRT",
+        "source": "Si̇i̇rt"
+      }
+    ],
+    "label_mismatches_after_diacritic_fold": [],
+    "provenance": {
+      "dataset_date": "[2022-01-01T00:00:00 TO 2025-01-16T23:59:59]",
+      "dataset_dates_in_notes": [
+        "- 16 January 2025: dataset reviewed for accuracy and completeness",
+        "- 01 January 2022: valid for use by the humanitarian community",
+        "- 30 March 2014: last edit to the dataset before publishing",
+        "- 30 March 2014: boundaries created by the source"
+      ],
+      "feature_version": [
+        1
+      ],
+      "license": "cc-by-igo",
+      "license_url": "http://creativecommons.org/licenses/by/3.0/igo/legalcode",
+      "publisher": "OCHA Field Information Services Section (FISS)",
+      "resource_modified": "2026-12-08T03:08:42.986702",
+      "resource_url": "https://data.humdata.org/dataset/d74086a0-f398-4474-9e12-1b9a70907bd0/resource/5c09ac29-d417-46c1-aa22-12f812d690b6/download/tur_admin_boundaries.geojson.zip",
+      "source": "General Command of Mapping (obtained by Regional IM Working Group - Europe)",
+      "valid_from": [
+        "2022-01-01"
+      ],
+      "valid_to": [
+        null
+      ]
+    },
+    "simplification": {
+      "coordinate_decimals": 6,
+      "projection": "EPSG:3035",
+      "trials": [
+        {
+          "features": 81,
+          "interior_gaps": 0,
+          "invalid_provinces": [],
+          "max_province_area_change_pct": 0.021,
+          "nonfinite": 0,
+          "open_rings": 0,
+          "outside_lonlat_range": 0,
+          "overlapping_pairs": 0,
+          "passes_geometry": false,
+          "payload": {
+            "bytes": 1630997,
+            "sha256": "8d0acc4d6c4a3221f51f7d96414f68869233fa4617aa193deb7cce1a68d6beda"
+          },
+          "positions": 74369,
+          "shared_edges": true,
+          "tolerance_m": 100,
+          "within_limits": false
+        },
+        {
+          "features": 81,
+          "interior_gaps": 0,
+          "invalid_provinces": [],
+          "max_province_area_change_pct": 0.094,
+          "nonfinite": 0,
+          "open_rings": 0,
+          "outside_lonlat_range": 0,
+          "overlapping_pairs": 0,
+          "passes_geometry": false,
+          "payload": {
+            "bytes": 861913,
+            "sha256": "fe29e023dbaf9f805d2234cdfe917a6519399607b5133e2ec5fa8e1584e32262"
+          },
+          "positions": 39063,
+          "shared_edges": true,
+          "tolerance_m": 250,
+          "within_limits": false
+        },
+        {
+          "features": 81,
+          "interior_gaps": 0,
+          "invalid_provinces": [],
+          "max_province_area_change_pct": 0.203,
+          "nonfinite": 0,
+          "open_rings": 0,
+          "outside_lonlat_range": 0,
+          "overlapping_pairs": 0,
+          "passes_geometry": true,
+          "payload": {
+            "bytes": 513998,
+            "sha256": "557a4f006716731bd726e226df19fa0a52d9f5567c05c1e51c53ae6bb41481e2"
+          },
+          "positions": 23084,
+          "shared_edges": true,
+          "tolerance_m": 500,
+          "within_limits": true
+        }
+      ]
+    },
+    "source_geometry": {
+      "features": 81,
+      "interior_gaps": 0,
+      "invalid_provinces": [],
+      "nonfinite": 0,
+      "open_rings": 0,
+      "outside_lonlat_range": 0,
+      "overlapping_pairs": 0,
+      "passes_geometry": false,
+      "payload": {
+        "bytes": 12604546,
+        "sha256": "d3cddee9530e92fc73db8679b448dfb3c0ec4c537f2810c4f194af24a76e6bf5"
+      },
+      "positions": 373629,
+      "shared_edges": true,
+      "within_limits": false
+    }
+  },
+  "limits": {
+    "bytes": 524288,
+    "features": 81,
+    "positions": 25000
+  },
+  "natural_earth": {
+    "archive": {
+      "bytes": 14909524,
+      "sha256": "efc59726337323058f9446210adc96673179cd344e053666ee3d28cb58ba2b05"
+    },
+    "code_join": {
+      "TR100": "TR-34",
+      "TR211": "TR-59",
+      "TR212": "TR-22",
+      "TR213": "TR-39",
+      "TR221": "TR-10",
+      "TR222": "TR-17",
+      "TR310": "TR-35",
+      "TR321": "TR-09",
+      "TR322": "TR-20",
+      "TR323": "TR-48",
+      "TR331": "TR-45",
+      "TR332": "TR-03",
+      "TR333": "TR-43",
+      "TR334": "TR-64",
+      "TR411": "TR-16",
+      "TR412": "TR-26",
+      "TR413": "TR-11",
+      "TR421": "TR-41",
+      "TR422": "TR-54",
+      "TR423": "TR-81",
+      "TR424": "TR-14",
+      "TR425": "TR-77",
+      "TR510": "TR-06",
+      "TR521": "TR-42",
+      "TR522": "TR-70",
+      "TR611": "TR-07",
+      "TR612": "TR-32",
+      "TR613": "TR-15",
+      "TR621": "TR-01",
+      "TR622": "TR-33",
+      "TR631": "TR-31",
+      "TR632": "TR-46",
+      "TR633": "TR-80",
+      "TR711": "TR-71",
+      "TR712": "TR-68",
+      "TR713": "TR-51",
+      "TR714": "TR-50",
+      "TR715": "TR-40",
+      "TR721": "TR-38",
+      "TR722": "TR-58",
+      "TR723": "TR-66",
+      "TR811": "TR-67",
+      "TR812": "TR-78",
+      "TR813": "TR-74",
+      "TR821": "TR-37",
+      "TR822": "TR-18",
+      "TR823": "TR-57",
+      "TR831": "TR-55",
+      "TR832": "TR-60",
+      "TR833": "TR-19",
+      "TR834": "TR-05",
+      "TR901": "TR-61",
+      "TR902": "TR-52",
+      "TR903": "TR-28",
+      "TR904": "TR-53",
+      "TR905": "TR-08",
+      "TR906": "TR-29",
+      "TRA11": "TR-25",
+      "TRA12": "TR-24",
+      "TRA13": "TR-69",
+      "TRA21": "TR-04",
+      "TRA22": "TR-36",
+      "TRA23": "TR-76",
+      "TRA24": "TR-75",
+      "TRB11": "TR-44",
+      "TRB12": "TR-23",
+      "TRB13": "TR-12",
+      "TRB14": "TR-62",
+      "TRB21": "TR-65",
+      "TRB22": "TR-49",
+      "TRB23": "TR-13",
+      "TRB24": "TR-30",
+      "TRC11": "TR-27",
+      "TRC12": "TR-02",
+      "TRC13": "TR-79",
+      "TRC21": "TR-63",
+      "TRC22": "TR-21",
+      "TRC31": "TR-47",
+      "TRC32": "TR-72",
+      "TRC33": "TR-73",
+      "TRC34": "TR-56"
+    },
+    "label_differences": [
+      {
+        "ibbs3": "TRB12",
+        "official": "ELAZIĞ",
+        "source": "Elâzığ"
+      },
+      {
+        "ibbs3": "TRB24",
+        "official": "HAKKARİ",
+        "source": "Hakkâri"
+      }
+    ],
+    "label_mismatches_after_diacritic_fold": [],
+    "provenance": {
+      "version": "5.1.1"
+    },
+    "source_geometry": {
+      "features": 81,
+      "interior_gaps": 0,
+      "invalid_provinces": [],
+      "nonfinite": 0,
+      "open_rings": 0,
+      "outside_lonlat_range": 0,
+      "overlapping_pairs": 0,
+      "passes_geometry": true,
+      "payload": {
+        "bytes": 390338,
+        "sha256": "798e770718280dacd13a96f982efd6430ba073ea87e6be97b81c54952deea378"
+      },
+      "positions": 9856,
+      "shared_edges": true,
+      "within_limits": true
+    }
+  },
+  "proj": "9.5.1",
+  "pyproj": "3.7.2",
+  "pyshp": "2.4.2",
+  "shapely": "2.2.0"
+}
