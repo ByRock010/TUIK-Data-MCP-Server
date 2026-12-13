@@ -1,7 +1,6 @@
 """Loopback-only Streamable HTTP for the invite-only TÜİK MCP pilot."""
 
 import asyncio
-import hashlib
 import logging
 import os
 import re
@@ -33,6 +32,7 @@ from tuik_mcp.hosted_auth import (
     IssuerUnavailable,
 )
 from tuik_mcp.hosted_limits import Admission
+from tuik_mcp.hosted_quota import QuotaUnavailable
 from tuik_mcp.http_transport import MAX_CONNECTIONS, MAX_RESPONSE, MCPHTTPBoundary, PayloadLimit
 from tuik_mcp.services.catalog import CatalogService
 from tuik_mcp.services.files import FileStore, finish_worker
@@ -89,8 +89,15 @@ class HostedMCP(server.TuikMCP):
         self.active_saves += int(save)
         self.active_parses += int(parse)
         try:
-            if parse and not self.admission.reserve_parse(caller):
-                raise error("parse_limit: daily hosted parsing budget exhausted")
+            if parse:
+                try:
+                    admitted = self.admission.reserve_parse(caller)
+                except QuotaUnavailable:
+                    raise error(
+                        "quota_unavailable: retry when hosted quota storage is ready"
+                    ) from None
+                if not admitted:
+                    raise error("parse_limit: daily hosted parsing budget exhausted")
             yield
         finally:
             self.active_saves -= int(save)
@@ -174,7 +181,11 @@ class HostedBoundary(MCPHTTPBoundary):
             self.admission.introspections -= 1
         if identity is None:
             return self.reject_credentials(request)
-        if not self.admission.request(identity.subject):
+        try:
+            admitted = self.admission.request(identity.subject)
+        except QuotaUnavailable:
+            return self.answer(503, "quota_unavailable")
+        if not admitted:
             return self.quota()
         if READ not in identity.scopes:
             return self.challenge(403)
@@ -227,7 +238,7 @@ def create_hosted_app(
         artifact_max_jobs=1,
         artifact_retain_sources=False,
     )
-    admission = Admission()
+    admission = Admission(config.issuer_url)
     issuer_http = httpx.AsyncClient(
         transport=issuer_transport, timeout=5, trust_env=False, follow_redirects=False
     )
@@ -271,10 +282,8 @@ def create_hosted_app(
     async def lifecycle(app):
         try:
             private_directory(config.artifact_dir)
-            roster = {
-                subject: hashlib.sha256(f"{config.issuer_url}\0{subject}".encode()).hexdigest()
-                for subject in config.subjects
-            }
+            admission.open(config.artifact_dir / "quota.sqlite3")
+            roster = {subject: admission.caller_key(subject) for subject in config.subjects}
             keys = set(roster.values())
             for entry in config.artifact_dir.iterdir():
                 if WORKSPACE_ID.fullmatch(entry.name):
@@ -307,6 +316,7 @@ def create_hosted_app(
                     with suppress(asyncio.CancelledError):
                         await sweeper
         finally:
+            admission.close()
             for catalog in catalogs.values():
                 await catalog.close()
             await upstream.close()

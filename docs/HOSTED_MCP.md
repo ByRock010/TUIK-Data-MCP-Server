@@ -99,9 +99,14 @@ Use the local CA for these isolated requests. [Caddy local TLS](https://caddyser
   well-formed bearer is still introspected on each request, even after the
   peer exhausts its failure budget. The worker allows four concurrent issuer
   calls within its 16-connection ceiling. Excess calls receive 503.
-- Counters are process-local. The worker caps request bodies at 64 KiB, regular
-  JSON responses at 128 KiB and resource responses at 12 MiB. Work reaching the
-  HTTP deadline returns 504.
+- Authenticated request and parse quotas survive worker restart on the same
+  private volume. The worker stores counts and opaque workspace IDs in
+  `quota.sqlite3` and commits all limits for one admission together. Expired
+  UTC windows are removed automatically. If the ledger is unavailable, the
+  worker denies new work with `quota_unavailable`. Active calls,
+  introspection slots and failed-auth peer counters are process-local.
+- The worker caps request bodies at 64 KiB, regular JSON responses at 128 KiB
+  and resource responses at 12 MiB. Work reaching the HTTP deadline returns 504.
 - The workspace budgets share 512 MiB across active and retained workspace
   directories, with up to 64 MiB per workspace, 8 MiB per artifact file and
   16 MiB per bundle. Expiry is checked on read and swept at startup and hourly.
@@ -110,8 +115,10 @@ Use the local CA for these isolated requests. [Caddy local TLS](https://caddyser
 - The proxy has access logging disabled. The worker emits HTTP status, response
   bytes and latency. `/livez` and `/readyz` expose only a status and use no
   upstream requests. Stop the proxy to pause admission. Re-use the dedicated
-  volume when rolling back the worker image. The local pilot takes no
-  off-host backups of retained user reports.
+  volume when rolling back the worker image. Preserve `quota.sqlite3` on that
+  volume. Earlier images with in-memory quotas will lose accounting during
+  the rollback window. The local pilot takes no off-host backups of retained
+  user reports.
 
 ## Verification and remaining acceptance
 
@@ -124,7 +131,8 @@ The hosted integration suite exercises the Python SDK over Streamable HTTP
 with recorded TÜİK data and synthetic introspection. It verifies authenticated
 initialize/list/call, concurrent caller isolation, shared upstream downloads,
 cursor continuation, chart artifact save/read, scope enforcement, restart,
-request budgets and invalid origin/issuer/audience/expiry cases.
+quota exhaustion across worker restart and invalid origin/issuer/audience/expiry
+cases. It also checks UTC rollover and refusal when quota storage is locked.
 
 ```sh
 python -m pytest -q tests/test_hosted_mcp.py
@@ -133,8 +141,7 @@ python -m pytest -q tests/test_hosted_mcp.py
 [#103](https://github.com/ByRock010/TUIK-Data-MCP-Server/issues/103)
 remains open for the institutional issuer and roster, interactive Claude Code
 and VS Code verification and the remaining deployment gates in the ADR.
-Operating-quota durability across process restarts and production ingress
-alerting are outside this local slice.
+Production ingress alerting stays part of the deployment acceptance.
 
 ### Capacity and cancellation replay
 

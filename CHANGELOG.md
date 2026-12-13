@@ -12,8 +12,21 @@ All notable changes to this project are documented here. The format follows
   The [offline reporter](docs/verification/issue-100/README.md#report-reviewed-client-runs)
   tracks missing attempts, costs and upstream failures against the frozen
   matrix and the current file delivery capabilities (#100).
+- Audit Natural Earth and OCHA HDX against the 81-province crosswalk and record
+  a bounded HDX geometry candidate for the #107 choropleth decision.
+
+### Changed
+
+- Serve all fifteen tools and the `tuik-artifact://` resource from the anonymous
+  public HTTP server. Saved artifacts live in one shared, unguessable-ID store that
+  expires after six hours. One data-reading, analysis, chart or report call runs at
+  a time, with 150 such calls and 40 saves per day. The public image installs the
+  chart and report extras.
 
 ### Fixed
+
+- Preserve the authenticated hosted worker's request and parse quotas across
+  restarts on the same private volume (#103).
 
 - Recover interrupted native Sheets handoffs by their verified file ID without
   issuing a duplicate import (#108).
