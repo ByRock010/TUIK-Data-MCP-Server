@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Opt-in TÜİK file prefetch after discovery and at server startup. Reuse the
+  paced download path, retain original source provenance and keep speculative
+  files inside the existing byte budget (#170).
+
 - Audit Natural Earth and OCHA HDX against the 81-province crosswalk and record
   a bounded HDX geometry candidate for the #107 choropleth decision.
 
