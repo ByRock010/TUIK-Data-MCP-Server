@@ -15,6 +15,7 @@ import json
 import math
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -30,6 +31,12 @@ SYSTEM = (
     "Bugünün tarihi {today}."
 )
 CONDITIONS = ("mcp", "web", "closed")
+TERM_GRACE = 5.0  # seconds a timed-out process tree gets to exit after SIGTERM
+EXIT_WAIT = 10.0  # seconds to confirm that every process of the tree has exited
+
+
+class TreeNotStopped(Exception):
+    """A timed-out run left processes that could not be confirmed as stopped."""
 
 
 def condition_args(condition: str, out: Path) -> list[str]:
@@ -75,6 +82,68 @@ def supports_budget() -> bool:
     return help_output.returncode == 0 and required <= set(help_output.stdout.split())
 
 
+def _group_alive(group: int) -> bool:
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _wait_for_group(process: subprocess.Popen, seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while True:
+        process.poll()  # reap the direct child so it does not keep the group alive
+        if not _group_alive(process.pid):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+
+
+def stop_tree(process: subprocess.Popen) -> None:
+    """Stop a process started by `run_tree` and every process it launched."""
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+        )  # fmt: skip
+        try:
+            process.wait(timeout=EXIT_WAIT)
+        except subprocess.TimeoutExpired as error:
+            raise TreeNotStopped(process.pid) from error
+        return
+    for sig, seconds in ((signal.SIGTERM, TERM_GRACE), (signal.SIGKILL, EXIT_WAIT)):
+        try:
+            os.killpg(process.pid, sig)
+        except ProcessLookupError:
+            pass
+        if _wait_for_group(process, seconds):
+            process.wait()
+            return
+    raise TreeNotStopped(process.pid)
+
+
+def run_tree(command: list[str], *, cwd: str, stdout, timeout: float) -> int:
+    """Run a command in its own process group and stop the whole group on timeout.
+
+    A budget guard launches the client as its own child, so stopping only the direct
+    child would leave the client running and making billable requests. The timeout is
+    raised only after every process of the group has exited.
+    """
+    process = subprocess.Popen(
+        command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=stdout,
+        stderr=subprocess.DEVNULL, start_new_session=True,
+    )  # fmt: skip
+    try:
+        return process.wait(timeout=timeout)
+    except BaseException:  # a timeout or an interrupt: no client may outlive the runner
+        stop_tree(process)
+        raise
+
+
 def run_one(args, condition: str, prompt: dict) -> dict:
     out = args.out
     target = out / "runs" / f"{condition}-{prompt['id']}.jsonl"
@@ -104,12 +173,11 @@ def run_one(args, condition: str, prompt: dict) -> dict:
             tempfile.TemporaryDirectory(prefix="tuik-benchmark-") as work,
             target.open("w", encoding="utf-8") as stream,
         ):
-            status = subprocess.run(
-                command, cwd=work, stdin=subprocess.DEVNULL, stdout=stream,
-                stderr=subprocess.DEVNULL, timeout=args.timeout, check=False,
-            ).returncode  # fmt: skip
+            status = run_tree(command, cwd=work, stdout=stream, timeout=args.timeout)
     except subprocess.TimeoutExpired:
         status = "timeout"
+    except TreeNotStopped:
+        status = "timeout_not_stopped"
     except OSError:
         status = "launch_error"
     meta = {"condition": condition, "id": prompt["id"], "status": status,

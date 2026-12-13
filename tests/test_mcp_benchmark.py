@@ -3,6 +3,8 @@
 import importlib.util
 import json
 import os
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -164,6 +166,7 @@ def test_budgeted_runs_check_support_and_use_separate_empty_directories(tmp_path
         return benchmark.subprocess.CompletedProcess(command, 0)
 
     monkeypatch.setattr(benchmark.subprocess, "run", fake_run)
+    monkeypatch.setattr(benchmark, "run_tree", lambda c, **o: fake_run(c, **o).returncode)
     assert benchmark.main(arguments) == 2
     assert not out.exists() and not runs
 
@@ -196,6 +199,7 @@ def test_scored_preflight_refuses_without_guard_headroom_or_capacity(tmp_path, m
         pytest.fail("no client or guard should launch")
 
     monkeypatch.setattr(benchmark.subprocess, "run", unexpected)
+    monkeypatch.setattr(benchmark, "run_tree", unexpected)
     args = scored_args(tmp_path)
     assert benchmark.main(args) == 2
     guard = ["--budget-guard", str(Path(benchmark.sys.executable).resolve())]
@@ -237,7 +241,7 @@ def test_scored_jobs_only_launch_through_guard_and_stop_on_error(
         return benchmark.subprocess.CompletedProcess(command, code)
 
     monkeypatch.setattr(benchmark, "supports_budget", lambda: True)
-    monkeypatch.setattr(benchmark.subprocess, "run", fake_run)
+    monkeypatch.setattr(benchmark, "run_tree", lambda c, **o: fake_run(c, **o).returncode)
     assert benchmark.main([*scored_args(tmp_path), "--budget-guard", guard]) == int(expected != 0)
     metas = json.loads((tmp_path / "output" / "run-meta.json").read_text())
     assert len(calls) == len(metas) == (2 if expected == 0 else 1)
@@ -249,3 +253,50 @@ def test_checkout_local_temp_root_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(benchmark.tempfile, "gettempdir", lambda: str(tmp_path / "tmp"))
     assert benchmark.main(scored_args(tmp_path) + ["--budget-guard", benchmark.sys.executable]) == 2
     assert not (tmp_path / "output").exists()
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
+def test_scored_timeout_stops_the_client_the_guard_launched(tmp_path, monkeypatch):
+    # A guard that launches the client as its own child and waits, as a real guard does.
+    # The client ignores SIGTERM, so the runner must escalate before recording the timeout.
+    pids = tmp_path / "pids"
+    guard = tmp_path / "guard"
+    guard.write_text(
+        "#!/bin/sh\n"
+        "sh -c 'trap \"\" TERM; while :; do sleep 0.1; done' &\n"
+        f'echo "$$ $!" > "{pids}"\n'
+        "wait\n"
+    )
+    guard.chmod(0o755)
+    monkeypatch.setattr(benchmark, "supports_budget", lambda: True)
+    monkeypatch.setattr(benchmark, "TERM_GRACE", 0.5)
+    arguments = [*scored_args(tmp_path), "--budget-guard", str(guard), "--timeout", "1"]
+    start = time.monotonic()
+    assert benchmark.main(arguments) == 1
+    assert time.monotonic() - start < 10
+    metas = json.loads((tmp_path / "output" / "run-meta.json").read_text())
+    assert [meta["status"] for meta in metas] == ["timeout"]  # the batch stops after it
+    guard_pid, client_pid = map(int, pids.read_text().split())
+    assert not alive(guard_pid) and not alive(client_pid)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
+def test_a_tree_that_outlives_the_kill_is_reported(tmp_path, monkeypatch):
+    process = benchmark.subprocess.Popen(["sleep", "30"], start_new_session=True)
+    monkeypatch.setattr(benchmark, "TERM_GRACE", 0.1)
+    monkeypatch.setattr(benchmark, "EXIT_WAIT", 0.1)
+    monkeypatch.setattr(benchmark, "_group_alive", lambda group: True)
+    try:
+        with pytest.raises(benchmark.TreeNotStopped):
+            benchmark.stop_tree(process)
+    finally:
+        process.kill()
+        process.wait()

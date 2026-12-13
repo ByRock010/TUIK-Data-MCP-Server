@@ -87,6 +87,10 @@ a verified guard is available.
 The runner admits at most 72 distinct jobs, runs them serially and stops
 before the next job on refusal, timeout, client error, missing cost or an
 estimate above USD 0.75. Review the remaining task IDs against the matrix.
+On timeout it stops the guard's whole process group with SIGTERM, then SIGKILL,
+and records `timeout` only after every process in it has exited. A group it
+cannot confirm as stopped is recorded as `timeout_not_stopped`. The guard must
+therefore keep the client in its own process group and must not detach it.
 Use a new output directory for each repetition. The summary records the client
 version, model, token usage, and terminal result reported by the client. Verify
 permissions and budget enforcement for each condition. Record server SHA,
