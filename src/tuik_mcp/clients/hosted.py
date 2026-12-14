@@ -50,20 +50,8 @@ class HostedHttpClient(HttpClient):
     """Share one circuit per allowed host across all pilot callers."""
 
     def __init__(self, settings, transport=None):
-        super().__init__(settings, transport)
+        super().__init__(settings, transport, pace_downloads=True)
         self._circuits = {host: HostCircuit() for host in ALLOWED_HOSTS}
-        self._download_pacing = asyncio.Lock()
-        self._next_download = 0.0
-
-    async def _pace_request(self, *, download: bool) -> None:
-        if not download:
-            await super()._pace_request(download=False)
-            return
-
-        async with self._download_pacing:
-            await asyncio.sleep(max(0, self._next_download - monotonic()))
-            await super()._pace_request(download=True)
-            self._next_download = monotonic() + self.settings.download_interval_seconds
 
     @asynccontextmanager
     async def _stream(self, method: str, url: str, **kwargs):

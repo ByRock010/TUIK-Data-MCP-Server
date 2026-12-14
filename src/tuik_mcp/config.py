@@ -58,6 +58,9 @@ class Settings(BaseModel):
     parse_max_pdf_pages_per_call: int = Field(default=5, ge=1, le=20)
     parse_max_pdf_chars_per_page: int = Field(default=200_000, ge=1000, le=1_000_000)
     parse_cache_bytes: int = Field(default=32 * 1024 * 1024, ge=1024, le=256 * 1024 * 1024)
+    # Zero disables speculative downloads. Startup IDs use the same bounded queue.
+    prefetch_queue_size: int = Field(default=0, ge=0, le=16)
+    prefetch_resource_ids: tuple[str, ...] = Field(default=(), max_length=16)
     # inspect_tuik_data profiling budgets: rows scanned, columns profiled, tracked
     # distinct values per column and serialized column-profile bytes per response.
     inspect_max_rows: int = Field(default=100_000, ge=1, le=1_000_000)
@@ -90,6 +93,21 @@ class Settings(BaseModel):
     @classmethod
     def blank_search_url_is_unset(cls, value):
         return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("prefetch_resource_ids", mode="before")
+    @classmethod
+    def parse_prefetch_ids(cls, value):
+        if isinstance(value, str):
+            return tuple(dict.fromkeys(key.strip() for key in value.split(",") if key.strip()))
+        return value
+
+    @staticmethod
+    def prefetch_env() -> dict[str, str]:
+        return {
+            field: os.environ[f"TUIK_{field.upper()}"]
+            for field in ("prefetch_queue_size", "prefetch_resource_ids")
+            if f"TUIK_{field.upper()}" in os.environ
+        }
 
     @classmethod
     def from_env(cls) -> "Settings":

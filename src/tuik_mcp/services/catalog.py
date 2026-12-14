@@ -1,7 +1,11 @@
 import asyncio
 import csv
 import io
+from collections.abc import Iterable, Iterator
+from contextlib import suppress
+from contextvars import Context
 from datetime import datetime
+from itertools import islice
 from urllib.parse import urlencode
 
 from tuik_mcp import charts
@@ -60,6 +64,7 @@ SOURCE_TYPES = {
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 CHART_TYPES = {"png": "image/png", "svg": "image/svg+xml", "pdf": "application/pdf"}
+PREFETCH_PER_TOOL = 2
 
 
 def plain_number(value: float | None) -> str:
@@ -117,10 +122,13 @@ class CatalogService:
         self.cache = cache if cache is not None else MemoryTTLCache()
         self._dataset_lock = dataset_lock if dataset_lock is not None else asyncio.Lock()
         self._dataset_cache = dataset_cache if dataset_cache is not None else self.cache
+        self._owns_files = files is None
         self.files = files if files is not None else FileStore(self.portal)
         self.queries = QueryService(self.files, http.settings)
         self.artifacts = artifacts if artifacts is not None else ArtifactStore(http.settings)
         settings = http.settings
+        self._startup_ids = settings.prefetch_resource_ids[: settings.prefetch_queue_size]
+        self._startup_prefetch: asyncio.Task[None] | None = None
         self.index = (
             OpenSearchBackend(
                 OpenSearchStore(
@@ -143,8 +151,42 @@ class CatalogService:
         self.workbooks = WorkbookService(self.normalized)
 
     async def close(self) -> None:
+        if self._startup_prefetch is not None:
+            self._startup_prefetch.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._startup_prefetch
+        if self._owns_files:
+            await self.files.close()
         if self.index is not None:
             await self.index.close()
+
+    def start_prefetch(self) -> None:
+        if self._startup_ids and self._startup_prefetch is None:
+            self._startup_prefetch = asyncio.create_task(self._warm_startup(), context=Context())
+
+    @staticmethod
+    def _download_candidates(
+        resources: Iterable[TuikResource],
+    ) -> Iterator[tuple[str, DownloadLink]]:
+        return (
+            (link.resource_id or resource.id, link)
+            for resource in resources
+            for link in resource.download_links
+            if link.format is None or link.format in SOURCE_TYPES or link.format == "pdf"
+        )
+
+    async def _warm_startup(self) -> None:
+        for resource_id in self._startup_ids:
+            try:
+                resource = await self.resource(resource_id)
+            except (SourceError, ValueError):
+                continue
+            self.files.prefetch(islice(self._download_candidates([resource]), 1))
+
+    async def resource_with_prefetch(self, resource_id: str) -> TuikResource:
+        resource = await self.resource(resource_id)
+        self.files.prefetch(islice(self._download_candidates([resource]), PREFETCH_PER_TOOL))
+        return resource
 
     def remember(self, result):
         self.cache.set("record:" + result.id, result, 3600)
@@ -238,6 +280,7 @@ class CatalogService:
             )
         # Indexed totals exclude this page's omissions; omissions beyond it are unknown.
         total = hits.total - stale - changed if hits.total is not None else len(results)
+        self.files.prefetch(islice(self._download_candidates(results), PREFETCH_PER_TOOL))
         return DatasetSearchResponse(
             query=args.query,
             downloadable_only=args.downloadable_only,
@@ -305,7 +348,7 @@ class CatalogService:
                     "PDF passages are searchable only in the content index (tuik-mcp-index "
                     "--content); read documents page by page with read_tuik_document instead."
                 )
-        return IndexedSearchResponse(
+        response = IndexedSearchResponse(
             query=args.query,
             source={"opensearch": "index", "portal": "portal", "literal": "catalog"}[hits.backend],
             backend=hits.backend,
@@ -342,6 +385,15 @@ class CatalogService:
             indexed_at=hits.indexed_at,
             warnings=warnings,
         )
+        # Resolve indexed result IDs through the catalog tool before warming their files.
+        if hits.backend == "portal":
+            candidates = (
+                (item.id, DownloadLink(title=item.title, source_url=item.source_url))
+                for item in response.results
+                if SEARCH_ID.fullmatch(item.id) and self.portal.is_download(item.source_url)
+            )
+            self.files.prefetch(islice(candidates, PREFETCH_PER_TOOL))
+        return response
 
     async def search(self, query: str, limit: int = 10) -> SearchResponse:
         args = SearchInput(query=query, limit=limit)
