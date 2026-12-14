@@ -1,0 +1,41 @@
+{
+  "profile": "candidate",
+  "mode": "offline",
+  "server_sha": "fixture-only",
+  "source_snapshot": "synthetic",
+  "index_snapshot": "none",
+  "clients": [
+    {
+      "client": "Example client",
+      "client_version": "1.0",
+      "provider": "fixture",
+      "model": "synthetic",
+      "settings_id": "demo",
+      "runs": [
+        {
+          "run_id": "demo-01",
+          "attempts": [
+            {
+              "id": "F01",
+              "condition": "mcp",
+              "outcome": "pass",
+              "wall_seconds": 8.2,
+              "calls": 3,
+              "upstream_failures": 1,
+              "tokens": 1350
+            },
+            {
+              "id": "L05",
+              "condition": "mcp",
+              "outcome": "disclosed",
+              "fallback_correct": true,
+              "wall_seconds": 4.1,
+              "calls": 1,
+              "upstream_failures": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
