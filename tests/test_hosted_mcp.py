@@ -3,11 +3,12 @@
 import asyncio
 import base64
 import json
+import sqlite3
 import sys
 import threading
 import time
 from contextlib import AsyncExitStack, asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs
 
@@ -16,9 +17,10 @@ import pytest
 from mcp import ClientSession, McpError
 from mcp.client.streamable_http import streamable_http_client
 
-from tuik_mcp import hosted
-from tuik_mcp.hosted import MAX_REQUEST, METADATA, create_hosted_app
+from tuik_mcp import http_transport
+from tuik_mcp.hosted import METADATA, create_hosted_app
 from tuik_mcp.hosted_auth import READ, REPORTS, HostedSettings
+from tuik_mcp.http_transport import MAX_REQUEST
 from tuik_mcp.services import files
 
 FIXTURES = Path(__file__).with_name("fixtures")
@@ -238,7 +240,17 @@ async def test_source_cooldown_is_shared_and_preserves_cached_metadata(tmp_path)
         assert upstream == ["/api/tr/dataflows"] + [path] * 3
 
 
-async def test_two_identities_share_source_and_keep_owned_data_across_restart(tmp_path):
+async def test_two_identities_share_source_and_keep_owned_data_across_restart(
+    tmp_path, monkeypatch
+):
+    clock = datetime(2026, 12, 9, tzinfo=UTC)
+
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock.astimezone(tz)
+
+    monkeypatch.setattr("tuik_mcp.hosted_limits.datetime", FixedDateTime)
     pytest.importorskip("matplotlib")
     args = {
         "resource_id": FLOW,
@@ -280,6 +292,7 @@ async def test_two_identities_share_source_and_keep_owned_data_across_restart(tm
         assert upstream.count("/api/tr/dataflows") == 1
         assert sum(path.endswith("/file/csv") for path in upstream) == 1
 
+    clock += timedelta(minutes=1)
     async with (
         app_client(tmp_path) as (transport, _, upstream),
         session(transport, "alice") as alice,
@@ -356,6 +369,67 @@ async def test_failed_credentials_do_not_spend_authenticated_quota(tmp_path, mon
         assert excess.headers["retry-after"] == "60"
 
 
+async def test_request_and_parse_quotas_survive_worker_restart(tmp_path, monkeypatch):
+    clock = datetime(2026, 12, 9, tzinfo=UTC)
+
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock.astimezone(tz)
+
+    monkeypatch.setattr("tuik_mcp.hosted_limits.datetime", FixedDateTime)
+    async with (
+        app_client(tmp_path) as (transport, _, _),
+        httpx.AsyncClient(transport=transport, base_url=ORIGIN, headers=ACCEPT) as client,
+    ):
+        for _ in range(2):
+            reply = await client.post(
+                "/mcp", json=tool_call("get_tuik_data", QUERY), headers=headers("alice")
+            )
+            assert reply.json()["result"]["structuredContent"]["rows"]
+        for _ in range(8):
+            assert (
+                await client.post("/mcp", json=INIT, headers=headers("alice"))
+            ).status_code == 200
+
+    async with (
+        app_client(tmp_path) as (transport, _, upstream),
+        httpx.AsyncClient(transport=transport, base_url=ORIGIN, headers=ACCEPT) as client,
+    ):
+        assert (await client.post("/mcp", json=INIT, headers=headers("alice"))).status_code == 429
+        assert (await client.post("/mcp", json=INIT, headers=headers("bob"))).status_code == 200
+
+        clock += timedelta(minutes=1)
+        reply = await client.post(
+            "/mcp", json=tool_call("get_tuik_data", QUERY), headers=headers("alice")
+        )
+        assert "parse_limit" in reply.json()["result"]["content"][0]["text"]
+        assert upstream == []
+
+        clock += timedelta(days=1)
+        reply = await client.post(
+            "/mcp", json=tool_call("get_tuik_data", QUERY), headers=headers("alice")
+        )
+        assert reply.json()["result"]["structuredContent"]["rows"]
+
+
+async def test_unavailable_quota_store_refuses_requests_without_spending(tmp_path):
+    async with (
+        app_client(tmp_path) as (transport, _, upstream),
+        httpx.AsyncClient(transport=transport, base_url=ORIGIN, headers=ACCEPT) as client,
+    ):
+        other = sqlite3.connect(tmp_path / "private" / "quota.sqlite3")
+        try:
+            other.execute("BEGIN EXCLUSIVE")
+            reply = await client.post("/mcp", json=INIT, headers=headers("alice"))
+            assert reply.status_code == 503
+            assert reply.json() == {"error": "quota_unavailable"}
+        finally:
+            other.close()
+        assert upstream == []
+        assert (await client.post("/mcp", json=INIT, headers=headers("alice"))).status_code == 200
+
+
 async def test_issuer_admission_releases_slots(tmp_path):
     started, release = asyncio.Event(), asyncio.Event()
     count = 0
@@ -406,7 +480,7 @@ async def test_abandoned_http_call_cancels_async_source(tmp_path, monkeypatch, d
             cancelled.set()
 
     if deadline:
-        monkeypatch.setattr(hosted, "DEADLINE", 0.25)
+        monkeypatch.setattr(http_transport, "DEADLINE", 0.25)
 
     async with app_client(tmp_path, blocking_upstream=blocked) as (transport, _, _):
         sent = []
@@ -449,7 +523,7 @@ async def test_abandoned_http_call_cancels_async_source(tmp_path, monkeypatch, d
                     await request
                 assert sent == []
             await asyncio.wait_for(cancelled.wait(), timeout=3)
-        monkeypatch.setattr(hosted, "DEADLINE", 3)
+        monkeypatch.setattr(http_transport, "DEADLINE", 3)
         async with httpx.AsyncClient(transport=transport, base_url=ORIGIN, headers=ACCEPT) as fresh:
             result = await fresh.post(
                 "/mcp",
@@ -478,7 +552,7 @@ async def test_deadline_holds_parse_slot_until_thread_finishes(tmp_path, monkeyp
             raise AssertionError("test did not release the worker")
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(hosted, "DEADLINE", 1.5)
+    monkeypatch.setattr(http_transport, "DEADLINE", 1.5)
     monkeypatch.setattr(files, "parse_source", slow_parse)
     async with (
         app_client(tmp_path) as (transport, _, _),

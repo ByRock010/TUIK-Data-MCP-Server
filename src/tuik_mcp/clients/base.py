@@ -38,6 +38,9 @@ class HttpClient:
             await asyncio.sleep(max(0, self._next_request - time.monotonic()))
             self._next_request = time.monotonic() + self.settings.min_interval_seconds
 
+    async def _pace_request(self, *, download: bool) -> None:
+        await self._pace()
+
     async def request(
         self,
         method: str,
@@ -45,6 +48,7 @@ class HttpClient:
         *,
         max_bytes: int | None = None,
         classify_status: bool = False,
+        download: bool = False,
         **kwargs,
     ) -> httpx.Response:
         official_url(url, fetch=True)
@@ -59,7 +63,7 @@ class HttpClient:
             retry_after = 0.0
             try:
                 for redirect in range(4):
-                    await self._pace()
+                    await self._pace_request(download=download)
                     async with self._stream(method, current_url, **kwargs) as response:
                         if response.status_code in (301, 302, 303, 307, 308):
                             target = urljoin(

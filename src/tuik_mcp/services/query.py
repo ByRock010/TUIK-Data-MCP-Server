@@ -108,7 +108,14 @@ class QueryService:
             )
         return result
 
-    def bounded(self, response: DataResponse) -> DataResponse:
+    def bounded(
+        self,
+        response: DataResponse,
+        *,
+        truncation_hint: str = (
+            "Pass query={} to page through all rows, or query.columns to select fewer columns."
+        ),
+    ) -> DataResponse:
         """Shorten a page read without `query` to the output budget; at least one row.
 
         Without this, a default call on a wide workbook returned over 200 KB. The
@@ -121,8 +128,7 @@ class QueryService:
         def candidate(count):
             warning = (
                 f"The {budget // 1024} KB output budget shortened this page to {count} of "
-                f"{len(rows)} rows. Pass query={{}} to page through all rows, or "
-                "query.columns to select fewer columns."
+                f"{len(rows)} rows. {truncation_hint}"
             )
             return response.model_copy(
                 update={

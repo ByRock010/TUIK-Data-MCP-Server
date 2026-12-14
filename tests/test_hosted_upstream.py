@@ -6,7 +6,9 @@ import pytest
 from tuik_mcp.clients import hosted
 from tuik_mcp.clients.base import HttpClient, SourceError
 from tuik_mcp.clients.hosted import COOLDOWN_SECONDS, FAILURE_LIMIT, HostedHttpClient
+from tuik_mcp.clients.tuik_portal import TuikPortal
 from tuik_mcp.config import CLASSIFICATION, PORTAL, Settings
+from tuik_mcp.models.dataset import DownloadLink
 
 SOURCE = f"{PORTAL}/api/tr/dataflows"
 
@@ -133,3 +135,47 @@ async def test_late_success_cannot_clear_an_open_circuit(monkeypatch):
         release.set()
         await asyncio.gather(late, return_exceptions=True)
         await client.close()
+
+
+async def test_hosted_file_attempts_share_pacing_across_callers_and_retries():
+    interval = 0.6
+    files = []
+    redirected = False
+    first = f"{SOURCE}/trade/file/csv"
+    second = f"{SOURCE}/population/file/csv"
+    target = f"{PORTAL}/redirected-file"
+
+    def source(request):
+        nonlocal redirected
+        url = str(request.url)
+        if url == SOURCE:
+            return httpx.Response(200)
+        files.append((url, hosted.monotonic()))
+        if url == first and not redirected:
+            redirected = True
+            return httpx.Response(302, headers={"location": target})
+        if url == target:
+            return httpx.Response(503)
+        return httpx.Response(
+            200, content=b"date;value\n2026;1\n", headers={"content-type": "text/csv"}
+        )
+
+    settings = Settings(attempts=2, min_interval_seconds=0, download_interval_seconds=interval)
+    client = HostedHttpClient(settings, httpx.MockTransport(source))
+    portal = TuikPortal(client)
+    try:
+        first_call = asyncio.create_task(
+            portal.download(DownloadLink(title="Trade", source_url=first))
+        )
+        second_call = asyncio.create_task(
+            portal.download(DownloadLink(title="Population", source_url=second))
+        )
+        # Metadata uses only the ordinary pacing interval while a download waits.
+        assert (await asyncio.wait_for(client.request("GET", SOURCE), 0.5)).status_code == 200
+        results = await asyncio.gather(first_call, second_call)
+        assert all(link.verified and data for data, link in results)
+    finally:
+        await client.close()
+    assert sorted(url for url, _ in files) == sorted([first, target, first, second])
+    gaps = [after[1] - before[1] for before, after in zip(files, files[1:], strict=False)]
+    assert min(gaps) >= interval - 0.01
