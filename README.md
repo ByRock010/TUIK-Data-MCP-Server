@@ -5,10 +5,10 @@ Kurumu (TÜİK) statistical resources. It searches the current data portal, retr
 bulletin and dataset metadata, returns bounded rows from public CSV and Excel exports, and
 verifies official table downloads. Runtime results always come from TÜİK.
 
-Version 0.5.0 adds a public Streamable HTTP preview for TÜİK search, resource
-metadata and bounded CSV reads. Set up a remote connector with the
-[public MCP guide](docs/PUBLIC_MCP.md). The local server provides fifteen tools
-for discovery, table and document reading, charts, analysis and reports. See the
+Version 0.5.0 adds a public Streamable HTTP preview. It now serves the same
+fifteen tools as the local server, for discovery, table and document reading,
+charts, analysis and reports, under shared daily limits. Set up a remote connector
+with the [public MCP guide](docs/PUBLIC_MCP.md). See the
 [release notes](docs/releases/v0.5.0.md) and [release checklist](docs/RELEASE_0.5.0.md).
 
 ## Implemented tools
