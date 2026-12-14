@@ -1,0 +1,22 @@
+{
+  "version": "hdx-tur-cod-ab-v01-adm1-500m",
+  "dataset": "Türkiye COD-AB v01 ADM1",
+  "source_url": "https://data.humdata.org/dataset/cod-ab-tur",
+  "archive_url": "https://data.humdata.org/dataset/d74086a0-f398-4474-9e12-1b9a70907bd0/resource/5c09ac29-d417-46c1-aa22-12f812d690b6/download/tur_admin_boundaries.geojson.zip",
+  "archive_sha256": "951b12e93a08464130a0ebd4c7aa85b293a85e29bee0555955dcd0a615e5de96",
+  "archive_bytes": 18730160,
+  "archive_last_modified_utc": "2026-12-08T03:08:42.986702Z",
+  "audited_on": "2026-12-09",
+  "payload_sha256": "557a4f006716731bd726e226df19fa0a52d9f5567c05c1e51c53ae6bb41481e2",
+  "payload_bytes": 513998,
+  "positions": 23084,
+  "features": 81,
+  "source_geometry_date": "2014-03-30",
+  "feature_valid_from": "2022-01-01",
+  "feature_valid_to": null,
+  "publisher_review_date": "2025-01-16",
+  "license": "CC BY 3.0 IGO",
+  "license_url": "https://creativecommons.org/licenses/by/3.0/igo/",
+  "credit": "General Command of Mapping via Regional IM Working Group (Europe), OCHA FISS / HDX.",
+  "modifications": "ADM1 only. Shared-edge simplification at 500 m in EPSG:3035, converted to CRS84 and rounded to six decimal places. Properties use audited TÜİK İBBS edition 164 codes and labels."
+}

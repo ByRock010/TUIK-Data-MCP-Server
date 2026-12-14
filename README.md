@@ -458,6 +458,10 @@ Bundles expire after a day by default and are never refreshed in place. See
 Use `chart_options` for vector files, themes and portable plot data. Horizontal and
 ranked bars, scatter and heatmaps are also available. See the [chart contract](docs/CHARTS.md).
 
+For the 2025 ADNKS province choropleth, the checkout's
+[regional comparison command](docs/REGIONAL_TABLE.md#export-the-2025-province-map)
+exports PNG, SVG, exact TÜİK counts and the approved HDX boundary snapshot.
+
 ## Audited DataBrowser pilot
 
 `query_tuik_dimensions` inspects versioned dimension codelists and queries
@@ -585,7 +589,22 @@ Table and document downloads (`/api/tr/data/downloads`) run one at a time, at le
 downloads with an HTML "wait" page instead of the file; the server recognizes that
 page, waits for its countdown and retries within the attempt budget. If the limit
 persists, `get_tuik_data` returns `download_throttled`. Dataflow CSV exports are not
-limited this way and keep the normal request pacing.
+limited this way in the default local setup and keep the normal request pacing.
+
+Set `TUIK_PREFETCH_QUEUE_SIZE` to 1–16 to warm up to two eligible download links
+from a search or resource response. The default of 0 disables prefetch. On either
+hosted profile, and on stdio when prefetch is enabled, file requests including
+CSV exports, retries and redirects share the download interval. A tool-requested
+file takes precedence over queued work and can join an active fetch for the same
+stable ID. Unused prefetched files count against the existing parse-cache byte
+budget and are evicted before files used by tools. The original retrieval time,
+verified link and content hash follow the file into tool results.
+
+`TUIK_PREFETCH_RESOURCE_IDS` accepts comma-separated stable resource IDs to
+warm at startup, up to the configured queue size. Each resolves to its first
+eligible download link. Hosted workers share only source-derived public snapshots
+and log aggregate queue and hit/miss diagnostics hourly and at shutdown. See the
+[prefetch verification](docs/verification/issue-170/README.md) for latency measurements.
 
 The User-Agent is `Mozilla/5.0 (compatible; tuik-mcp/<major.minor>; public statistical research)`,
 with the installed package's version.

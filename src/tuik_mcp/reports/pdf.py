@@ -401,7 +401,7 @@ def render_pdf(canonical_json: bytes) -> bytes:
         canvas.line(MARGIN, 43, A4[0] - MARGIN, 43)
         canvas.setFont(FONT, 8)
         canvas.setFillColor(GRAY)
-        canvas.drawString(MARGIN, 29, "TÜİK · tuik-mcp")
+        canvas.drawString(MARGIN, 29, f"TÜİK · tuik-mcp · {report.report_id}")
         canvas.drawRightString(A4[0] - MARGIN, 29, str(document.page))
         if report.status == "draft":
             canvas.setFillColor(colors.HexColor("#9C2F2B"))
