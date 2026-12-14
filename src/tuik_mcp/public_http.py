@@ -223,6 +223,7 @@ def create_public_app(
         artifact_max_file_bytes=8 * MIB,
         artifact_max_jobs=1,
         artifact_retain_sources=False,
+        **Settings.prefetch_env(),
     )
     configured = artifact_dir or os.environ.get("TUIK_PUBLIC_ARTIFACT_DIR")
     scratch = None if configured else tempfile.TemporaryDirectory(prefix="tuik-public-")
@@ -266,6 +267,7 @@ def create_public_app(
     async def sweep_periodically():
         while True:
             await asyncio.sleep(3600)
+            catalog.files.log_prefetch_diagnostics()
             try:
                 await finish_worker(store.sweep)
             except (OSError, ArtifactError):
@@ -277,6 +279,7 @@ def create_public_app(
             root.mkdir(mode=0o700, parents=True, exist_ok=True)
             await finish_worker(store.sweep)
             async with sdk_lifespan(app):
+                catalog.start_prefetch()
                 sweeper = asyncio.create_task(sweep_periodically())
                 try:
                     yield

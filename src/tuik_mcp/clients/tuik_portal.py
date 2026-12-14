@@ -327,6 +327,12 @@ class TuikPortal:
             parsed.hostname == "veriportali.tuik.gov.tr" and parsed.path == "/api/tr/data/downloads"
         )
 
+    def download_delay(self, link: DownloadLink) -> float:
+        portal_delay = (
+            self._next_download - time.monotonic() if self.is_download(link.source_url) else 0
+        )
+        return max(portal_delay, self.http.download_delay())
+
     async def _fetch_file(self, url: str) -> httpx.Response:
         if not self.is_download(url):
             return await self.http.request("GET", url, download=True)
