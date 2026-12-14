@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Export the 2025 ADNKS province population as a Turkish PNG or SVG map from
+  the regional comparison command. Include exact values, the İBBS–HDX
+  crosswalk and the attributed HDX boundary snapshot (#107).
+
 - Summarize reviewed sector benchmark runs by client, condition and task.
   The [offline reporter](docs/verification/issue-100/README.md#report-reviewed-client-runs)
   tracks missing attempts, costs and upstream failures against the frozen
