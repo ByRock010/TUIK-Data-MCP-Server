@@ -69,6 +69,8 @@ class FileStore:
         self.scan = QueryLimits.from_settings(portal.http.settings)
         self.cache = BytesTTLCache(portal.http.settings.parse_cache_bytes)
         self.metadata = MemoryTTLCache(max_entries=256)
+        # Retained-source replays supply the original retrieval time.
+        self.clock = now
         self._download_lock = asyncio.Lock()
         self._parse_lock = asyncio.Lock()
         self._queue_size = portal.http.settings.prefetch_queue_size
@@ -111,7 +113,7 @@ class FileStore:
         self, resource_id: str, link: DownloadLink, *, speculative: bool
     ) -> DownloadedFile:
         body, verified = await self.portal.download(link)
-        file = DownloadedFile(body, verified, now(), hashlib.sha256(body).hexdigest())
+        file = DownloadedFile(body, verified, self.clock(), hashlib.sha256(body).hexdigest())
         self._retain(resource_id, file, speculative=speculative)
         return file
 

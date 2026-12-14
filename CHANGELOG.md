@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Three pinned sector briefing packs share a report bundle across XLSX, PPTX
+  and PDF. Select Turkish or English and a validated institutional theme.
+  `build_tuik_report(xlsx=true)` adds editable evidence and source tables (#97).
+  `scripts/replay_sector_briefing.py` rebuilds every example offline from the
+  retained official responses and keeps their recorded retrieval times.
+
 - Opt-in TÜİK file prefetch after discovery and at server startup. Reuse the
   paced download path, retain original source provenance and keep speculative
   files inside the existing byte budget (#170).
@@ -20,10 +26,16 @@ All notable changes to this project are documented here. The format follows
   The [offline reporter](docs/verification/issue-100/README.md#report-reviewed-client-runs)
   tracks missing attempts, costs and upstream failures against the frozen
   matrix and the current file delivery capabilities (#100).
+
 - Audit Natural Earth and OCHA HDX against the 81-province crosswalk and record
   a bounded HDX geometry candidate for the #107 choropleth decision.
 
 ### Changed
+
+- PDF reports are reproducible: the same `report.json` renders the same bytes,
+  with or without `SOURCE_DATE_EPOCH`, and the document dates are the report's
+  latest source retrieval time instead of the render time, as in the PowerPoint
+  and Word outputs.
 
 - Serve all fifteen tools and the `tuik-artifact://` resource from the anonymous
   public HTTP server. Saved artifacts live in one shared, unguessable-ID store that
