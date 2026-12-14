@@ -16,7 +16,13 @@ class SourceError(Exception):
 
 
 class HttpClient:
-    def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None):
+    def __init__(
+        self,
+        settings: Settings,
+        transport: httpx.AsyncBaseTransport | None = None,
+        *,
+        pace_downloads: bool = False,
+    ):
         self.settings = settings
         self._client = httpx.AsyncClient(
             timeout=settings.timeout_seconds,
@@ -26,6 +32,9 @@ class HttpClient:
         )
         self._lock = asyncio.Lock()
         self._next_request = 0.0
+        self._download_pacing = asyncio.Lock()
+        self._next_download_request = 0.0
+        self._pace_downloads = pace_downloads or settings.prefetch_queue_size > 0
 
     async def close(self) -> None:
         await self._client.aclose()
@@ -39,7 +48,16 @@ class HttpClient:
             self._next_request = time.monotonic() + self.settings.min_interval_seconds
 
     async def _pace_request(self, *, download: bool) -> None:
-        await self._pace()
+        if not download or not self._pace_downloads:
+            await self._pace()
+            return
+        async with self._download_pacing:
+            await asyncio.sleep(max(0, self._next_download_request - time.monotonic()))
+            await self._pace()
+            self._next_download_request = time.monotonic() + self.settings.download_interval_seconds
+
+    def download_delay(self) -> float:
+        return max(0, max(self._next_request, self._next_download_request) - time.monotonic())
 
     async def request(
         self,

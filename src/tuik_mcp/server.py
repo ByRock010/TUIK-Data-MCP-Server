@@ -37,6 +37,7 @@ async def lifespan(server: FastMCP) -> AsyncIterator[App]:
     http = HttpClient(Settings.from_env())
     service = CatalogService(http)
     try:
+        service.start_prefetch()
         yield App(service)
     finally:
         await service.close()
@@ -215,7 +216,7 @@ async def get_tuik_resource(
     resource_id: Annotated[str, Field(max_length=200)], ctx: Context
 ) -> CallToolResult:
     """Inspect metadata, downloads and a bulletin's related datasets with reusable flow: IDs."""
-    return reply(await respond(service(ctx).resource(resource_id)))
+    return reply(await respond(service(ctx).resource_with_prefetch(resource_id)))
 
 
 @mcp.tool(structured_output=False)
