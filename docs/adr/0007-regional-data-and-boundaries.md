@@ -1,31 +1,41 @@
 # ADR 0007 · Regional comparisons and boundary eligibility
 
-**Status** · Proposed for review. **Audit dates** · 2026-11-23 (TÜİK) and
-2026-12-07 (GISCO) and 2026-12-09 (alternative sources), Europe/Istanbul.
+**Status** · Accepted for the bounded province-population pilot, 2026-12-10.
+**Audit dates** · 2026-11-23 (TÜİK), 2026-12-07 (GISCO) and 2026-12-09
+(alternative sources), Europe/Istanbul.
 **Tracking** · [Research #106](https://github.com/ByRock010/TUIK-Data-MCP-Server/issues/106)
 and [choropleth #107](https://github.com/ByRock010/TUIK-Data-MCP-Server/issues/107).
 
 ## Decision
 
-Support a bounded **table comparison** at province level for the three annual
-series below. Use the official İBBS level 3 code and label. Defer the #107 map
-pilot until an attributed, dated boundary source has explicit reuse terms for
-our intended delivery and passes geometry QA. The CIP province layer joins all
-81 provinces, but has four invalid features and no declared boundary vintage.
-Map acceptance requires evidence on all three points. The
-[GISCO NUTS 2024 evaluation](#gisco-nuts-2024-evaluation-2026-12-07) passes
-geometry QA but does not settle vintage or reuse terms. The
-[alternative-source audit](../verification/issue-107/ALTERNATIVES.md) found
-that Natural Earth fits the geometry budget and that a simplified HDX layer
-fits with all 81 province codes. HDX is the candidate for owner review of the
-boundary date and attribution. Table comparison remains the supported output
-until that review.
+Use official İBBS edition 164 codes and labels for province comparisons.
+The current comparison reads the audited 2024 and 2025 ADNKS workbook.
+Approve **2025 annual end-of-year resident population, persons, all 81
+İBBS level 3 provinces** as the first choropleth. Keep the published national
+total as a separate reference in the comparison. Other measures, years,
+frequencies and geography levels require their own validation for maps.
 
-The inputs tested were public HTTPS responses and required no account, key or
-project-hosted service. A local or server-side table comparison needs only the
-allowlisted TÜİK sources. A future map can render locally from a permitted,
-versioned vector snapshot without a tile or hosting service. The tested CIP
-layer is ineligible for that snapshot.
+Use the [audited HDX Türkiye COD-AB v01 ADM1 snapshot](../verification/issue-107/ALTERNATIVES.md)
+for this thematic map. HDX records the original geometry as 30 March 2014
+and the publisher's review as 16 January 2025. All 81 features carry a
+validity start of 1 January 2022 and an open end. The 2025 observation year
+falls within that declared validity. The December 2026 archive timestamp
+records publication of the resource. The map describes province populations
+using that versioned geometry and is unsuitable for legal boundary or
+survey uses.
+
+CC BY 3.0 IGO permits the attributed redistribution of the simplified layer.
+Pin the reviewed 500 m shared-edge derivative, its archive and payload
+digests, the feature vintage and the license. Credit the General Command of
+Mapping via Regional IM Working Group (Europe), OCHA FISS / HDX, on both
+exports and keep source and licence links in the bundle. The simplified
+payload passes the 81-code join, topology and size checks. Rendering uses
+the local snapshot without a tile service.
+[HDX catalogue](https://data.humdata.org/dataset/cod-ab-tur) ·
+[CC BY 3.0 IGO](https://creativecommons.org/licenses/by/3.0/igo/)
+
+The CIP, GISCO and Natural Earth evaluations below document the inputs and
+remaining eligibility gaps for those layers.
 
 ## Scope and inputs
 
@@ -124,7 +134,7 @@ GISCO is evaluated separately [below](#gisco-nuts-2024-evaluation-2026-12-07).
 Do not assume commercial rights or treat its boundaries as interchangeable
 with CIP. [TÜİK legal notice](https://www.tuik.gov.tr/Kurumsal/Yasal_Uyari) · [GISCO terms](https://ec.europa.eu/eurostat/en/web/gisco/geodata/statistical-units).
 
-To reconsider #107, require one explicit boundary vintage, declared coverage
+For each province map profile, require an explicit boundary vintage, declared coverage
 date compatible with the observation period, source/licence, original and
 processed hashes, CRS and code scheme. Limit the candidate to level 3, 81
 features, 25,000 coordinate positions and 512 KiB uncompressed GeoJSON. Validate
@@ -189,8 +199,8 @@ not meet the source and licence requirement for this project's delivery. A
 bundled snapshot would be redistributed under the MIT licence, which permits
 commercial use. GISCO's grant is non-commercial and non-transferable. Exported
 maps carry the same condition. The Türkiye geometry's source and terms are also
-inconsistent across GISCO's own documents. Do not bundle GISCO geometry or
-enable map export. The project owners must first decide either way, with
+inconsistent across GISCO's own documents. GISCO geometry remains outside the
+map export profile. The project owners must first decide either way, with
 written clarification from Eurostat GISCO covering the Türkiye source and
 redistribution in an open-source package. Fetching the file at run time under
 the user's own acceptance of the terms avoids redistribution. It still needs
