@@ -22,6 +22,7 @@ import json
 import re
 import shutil
 import subprocess
+from itertools import pairwise
 from pathlib import Path
 
 from test_observations import labour_catalog
@@ -123,14 +124,41 @@ def tight(cell: str | None) -> str:
     return "".join((cell or "").split())
 
 
-def pdf_rows(pdf) -> list[list[str | None]]:
-    """KPI table rows; the table is ruled horizontally, so read rows between the lines."""
+PDF_FOOTER_HEIGHT = 43
+
+
+def pdf_rows(pdf, columns: list[str]) -> list[list[str]]:
+    """Use the shaded KPI header and full-width row rules to locate cells."""
     rows = []
     for page in pdf.pages:
-        for table in page.extract_tables(
-            {"vertical_strategy": "text", "horizontal_strategy": "lines"}
-        ):
-            rows += [row for row in table if any(cell for cell in row)]
+        headers = [rect for rect in page.rects if rect["width"] > page.width / 2]
+        for rect in headers:
+            left, right = rect["x0"], rect["x1"]
+            header = page.crop((left, rect["top"], right, rect["bottom"])).extract_words()
+            if [word["text"] for word in header] != list(columns):
+                continue
+            # The header and body share the same left padding. Repeated words
+            # in labels and chart ticks below the table must not create columns.
+            padding = header[0]["x0"] - left
+            edges = [word["x0"] - padding for word in header] + [right]
+            top = rect["bottom"]
+            end = min(
+                (r["top"] for r in headers if r["top"] > top),
+                default=page.height - PDF_FOOTER_HEIGHT,
+            )
+            rules = sorted(
+                line["top"]
+                for line in page.lines
+                if top + 0.5 < line["top"] < end
+                and abs(line["x0"] - left) < 0.5
+                and abs(line["x1"] - right) < 0.5
+                and line["height"] < 0.5
+            )
+            for bottom in rules:
+                rows.append(
+                    [page.crop((x0, top, x1, bottom)).extract_text() for x0, x1 in pairwise(edges)]
+                )
+                top = bottom
     return rows
 
 
@@ -140,30 +168,33 @@ def check_pdf(content: bytes, report: Report) -> dict:
     columns = next(s.table.columns for s in report.sections if s.table is not None)
     with pdfplumber.open(io.BytesIO(content)) as pdf:
         pages = len(pdf.pages)
-        text = flat(" ".join(page.extract_text() or "" for page in pdf.pages))
+        for number, page in enumerate(pdf.pages, 1):
+            footer = page.crop((0, page.height - PDF_FOOTER_HEIGHT, page.width, page.height))
+            tokens = (footer.extract_text() or "").split()
+            assert [token for token in tokens if token.startswith("rpt:")] == [report.report_id], (
+                f"PDF report ID differs or is missing on page {number}"
+            )
         links = [
             link.get("uri")
             for page in pdf.pages
             for link in (page.hyperlinks or [])
             if link.get("uri")
         ]
-        rows = [row for row in pdf_rows(pdf) if words(row[0]) != columns[0]]
+        rows = pdf_rows(pdf, columns)
     expected = table_rows(report)
     assert len(rows) == len(expected), f"PDF table has {len(rows)} rows, not {len(expected)}"
     # Each value is checked in its own row, tied to its evidence ID, label and period:
     # a page-wide search would pass a wrong cell whose value appears elsewhere.
-    for found, (label, period, value, status, ident) in zip(rows, expected, strict=True):
-        cells = (list(found) + [None] * 5)[:5]
+    for cells, (label, period, value, status, ident) in zip(rows, expected, strict=True):
         assert tight(cells[4]).endswith(ident), f"PDF row for {ident} is out of place"
         assert words(cells[0]) == label, f"PDF label differs for {ident}"
         assert tight(cells[1]) == tight(period), f"PDF period differs for {ident}"
         assert words(cells[2]) == value, f"PDF value differs for {ident}: {words(cells[2])}"
         assert words(cells[3]).startswith(status), f"PDF status differs for {ident}"
-    # Recorded, not asserted: the PDF renderer (#94) does not print the report ID.
     return {
         "pages": pages,
         "table_rows": len(rows),
-        "report_id_shown": report.report_id in text,
+        "report_id_shown": True,
         "links": len(links),
     }
 
