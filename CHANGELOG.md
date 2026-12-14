@@ -45,6 +45,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Show index units and base years on report charts and workbooks, including the
+  US-dollar-based export unit value index. Label the manufacturing change and
+  contribution as calendar-adjusted in both sector briefing languages (#97).
+
 - Preserve the authenticated hosted worker's request and parse quotas across
   restarts on the same private volume (#103).
 
