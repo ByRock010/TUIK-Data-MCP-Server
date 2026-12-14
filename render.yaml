@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: tuik-mcp
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: master
+    autoDeployTrigger: checksPass
+    dockerfilePath: ./Dockerfile.public
+    healthCheckPath: /readyz

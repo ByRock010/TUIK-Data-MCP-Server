@@ -27,8 +27,9 @@ and the [Graph endpoint index](https://learn.microsoft.com/en-us/graph/api/overv
 ## Reproduce the Google pilot
 
 Generate the files with the real workbook and PowerPoint exporters and the
-synthetic labour rows used in report tests. This uses the recorded mock
-adapter. Its source URL is a fixture locator. The values are illustrative.
+synthetic labour rows used in report tests. The mock catalogue explicitly
+labels the workbook and briefing as synthetic and uses the matching labour
+dataflow ID. The URL identifies the flow, and the values are illustrative.
 
 ```sh
 python -m pip install -e '.[dev,pptx-out]'
@@ -36,16 +37,38 @@ PYTHONPATH=src:tests python docs/verification/issue-108/prepare.py /tmp/new-offi
 ```
 
 The preparation script checks both portable files against their manifest
-hashes and writes a local evidence summary. Use a private folder and a
-unique title per artifact SHA-256. Before creating, query Drive for the
-exact title in the destination folder with `'me' in owners and trashed = false`.
-If a previous import already returned an ID, reuse the saved binding. If a
-create times out, look up the title and inspect its manifest before adopting
-a result. If the outcome stays ambiguous, stop the attempt. This pilot uses
-one operator and one import per source. Drive's conversion API does not
-support pre-generated IDs for these uploads, so parallel creators require
-coordination at the host. Keep the binding and provider IDs in local pilot
-records.
+hashes and writes a local evidence summary. Keep using this same output directory
+throughout the import and any retry.
+
+### Import once and recover an existing file
+
+Use a private folder in My Drive owned by the current account. Compute the title
+`TÜİK pilot · <xlsx SHA-256>` from `local-evidence.json`. Query Drive
+`files.list` for the exact title and parent with `trashed = false`. Include all
+matches so a shared file or a duplicate can stop the operation. Resolve
+pagination before planning, and stop on an incomplete Drive search.
+
+Save these responses in a local JSON file.
+
+| Field | Contents |
+| --- | --- |
+| `folder` | Drive `files.get` fields `id,mimeType,ownedByMe,shared,trashed` for the destination. |
+| `listing` | Drive result with `files` and `incompleteSearch: false` after all pages. Per file request `id,name,mimeType,ownedByMe,shared,trashed,parents`. |
+| `metadata`, `sources` | If a match exists, its Sheets metadata with tab IDs and rows from `Sources and Methods!A1:B22`. |
+
+```sh
+python docs/verification/issue-108/plan_import.py /tmp/new-office-pilot /tmp/import-readback.json
+```
+
+The first empty lookup records a local attempt and emits `import_once` with the
+title, destination and native MIME type. Send that conversion once through the
+connected host. After a timeout, repeat the lookup and the planner. The planner
+cannot issue another create while the local attempt is unresolved. After a
+unique private match passes the manifest readback, `reuse` returns the file and
+Analysis tab binding for the update planner. Future retries must resolve to the
+same binding. Keep the attempt and binding records together with the prepared
+files. Drive does not accept pre-generated IDs for conversions, so this recipe
+uses one operator and one output directory as its coordination boundary.
 
 Import XLSX to native Sheets. Read its file ID, parent, privacy and owner-filtered
 match. Read native sheet IDs, `Normalized Data!A1:S4`, `Sources and Methods!A1:B22`
@@ -99,6 +122,17 @@ PowerPoint chart editing. Google evidence is from API object and value
 readback. Slide layout and rendered Google workbook appearance remain
 unverified.
 
+## Import recovery replay
+
+On 8 December 2026, the connected host imported a freshly prepared synthetic
+workbook into a private folder. The first plan emitted one conversion. Drive
+then returned exactly one owned match. Two subsequent plans recovered the same
+spreadsheet and Analysis tab IDs. A bounded update wrote the manifest marker
+and the next plan returned zero requests. The native chart retained its ID and
+the note in `Analysis!D5` remained unchanged. API readback also preserved the
+three numeric percentages, their exact decimal strings, the Turkish labels and
+the labour flow locator. Google-rendered layout was outside this API replay.
+
 ## Microsoft verification
 
 In Excel for Mac 16.115, a new blank workbook displayed the synthetic
@@ -114,3 +148,14 @@ Microsoft 365 sign-in succeeded. Excel for the web requested another sign-in
 and the account's OneDrive host could not be resolved from the test browser.
 The cloud upload and persisted remote update remain unverified, as does
 PowerPoint conversion. The test used only new synthetic workbook content.
+
+
+### Provider decision
+
+Use the host-composed Google Sheets path for the one-provider pilot. The Google
+import kept a native chart and the verified values and provenance, and the
+update targets the bound file and two managed cells. Use the portable XLSX and
+PPTX for Microsoft users. Defer a OneDrive pilot until an account with a working
+tenant can complete the upload and persistent readback, and there is recurring
+demand for that path. The current evidence supports keeping Office credentials
+with the host connection.

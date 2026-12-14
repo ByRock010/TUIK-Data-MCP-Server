@@ -152,6 +152,11 @@ and [push event workflows](https://docs.github.com/en/actions/reference/workflow
 
 ## Releasing
 
+For v0.5.0, use the [release checklist](docs/RELEASE_0.5.0.md) and
+[release notes](docs/releases/v0.5.0.md). Merge the reviewed preparation into
+`develop`, promote it to `master` with a merge commit, and build the GitHub
+Release assets from the annotated tag on that exact commit.
+
 For v0.4.0, follow [`docs/RELEASE_0.4.0.md`](docs/RELEASE_0.4.0.md) and use
 [`docs/releases/v0.4.0.md`](docs/releases/v0.4.0.md) as the release notes. The
 preparation PR is a `chore/` topic PR into `develop`. Promotion to `master` with a

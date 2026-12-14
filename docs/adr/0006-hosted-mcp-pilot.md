@@ -13,12 +13,13 @@ entry point as the default. The hosted profile uses a separate Streamable HTTP
 entry point at `/mcp`, JSON responses, and no transport session ID. It serves
 public TÜİK data with a private per-user workspace for cursors and reports. A
 single Python worker owns upstream pacing, quotas and storage. A reverse proxy
-terminates TLS. Public or paid deployment requires a separate decision after
-#103 verifies the release gates.
+terminates TLS. Release of the institutional profile follows the gates in #103.
+The separate [public preview](../PUBLIC_MCP.md) defines its own client checks and
+shared limits.
 
 | Alternative | Value | Decision |
 | --- | --- | --- |
-| Stateless, anonymous read-only HTTP | Lowest setup friction for public catalogue discovery | Defer. The endpoint would need an independent abuse budget. Anonymous callers would only get bounded, self-contained public results. Retained cursors, user-shaped results and reports would be disabled. |
+| Stateless, anonymous read-only HTTP | Lowest setup friction for public catalogue discovery | Separate public preview with its own admission budget and bounded public results. |
 | Authenticated institutional HTTP | Trusted caller identity makes private reports and per-user quotas possible | Select for the pilot. Limit the roster to 20 users with an approved institutional OAuth issuer. |
 | Local stdio | Existing clients keep a local process and local artifact access | Continue to support it independently of the pilot. |
 
