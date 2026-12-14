@@ -101,14 +101,17 @@ def display(value: Decimal, decimals: int, unit: UnitSpec, language: str) -> str
     return " ".join(filter(None, [text, words]))
 
 
-def unit_label(unit: UnitSpec, language: str) -> str | None:
+def unit_label(unit: UnitSpec, language: str, *, source_label: str | None = None) -> str | None:
+    if unit.kind == "index":
+        # A source currency describes the basis of an index, not the unit of its values.
+        base = f" ({unit.base_period}=100)" if unit.base_period else ""
+        return ("endeks" if language == "tr" else "index") + base
+    if source_label:
+        return source_label
     if unit.kind == "percent":
         return "%" if language == "tr" else "percent"
     if unit.kind == "percentage_points":
         return UNIT_WORDS[language]["percentage_points"]
-    if unit.kind == "index":
-        base = f" ({unit.base_period}=100)" if unit.base_period else ""
-        return ("endeks" if language == "tr" else "index") + base
     scale = SCALES[language].get(unit.multiplier, "")
     if unit.kind == "persons":
         return " ".join(filter(None, [scale, UNIT_WORDS[language]["persons"]]))

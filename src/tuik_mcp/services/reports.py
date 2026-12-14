@@ -447,8 +447,9 @@ class ReportService:
                 else None
             ),
             unit=unit,
-            unit_label=(like.unit.label if like and like.unit else None)
-            or unit_label(unit, language),
+            unit_label=unit_label(
+                unit, language, source_label=like.unit.label if like and like.unit else None
+            ),
             measure=measure,
             measure_label=like.measure.label if like and like.measure else None,
             adjustment=adjustment_of(like),
@@ -513,8 +514,9 @@ class ReportService:
             period_from=spec.period_from,
             period_to=spec.period_to,
             unit=unit,
-            unit_label=(like.unit.label if like and like.unit else None)
-            or unit_label(unit, language),
+            unit_label=unit_label(
+                unit, language, source_label=like.unit.label if like and like.unit else None
+            ),
             measure=measure_of(like),
             measure_label=like.measure.label if like and like.measure else None,
             adjustment=adjustment_of(like),

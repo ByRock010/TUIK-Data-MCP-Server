@@ -204,6 +204,21 @@ async def test_every_pinned_example_replays_from_the_retained_sources(tmp_path):
         report = json.loads(
             (tmp_path / f"{result['sector']}-{result['language']}-report.json").read_bytes()
         )
+        if result["sector"] == "manufacturing":
+            language = result["language"]
+            expected_unit = {"tr": "endeks (2015=100)", "en": "index (2015=100)"}[language]
+            adjustment = {"tr": "Takvim etkisinden arındırılmış", "en": "Calendar-adjusted"}[
+                language
+            ]
+            evidence = {item["key"]: item for item in report["evidence"]}
+            assert (
+                evidence["trade"]["unit_label"] == evidence["trend"]["unit_label"] == expected_unit
+            )
+            assert evidence["trade"]["unit"]["currency"] == "USD"
+            assert evidence["industry_change"]["label"].startswith(adjustment)
+            assert evidence["industry_contribution"]["label"].startswith(adjustment)
+            chart = next(section["chart"] for section in report["sections"] if section["chart"])
+            assert chart["unit_label"] == expected_unit
         times = []
         for item in report["evidence"]:
             digest = item["source"]["snapshot_id"].removeprefix("sha256:")
