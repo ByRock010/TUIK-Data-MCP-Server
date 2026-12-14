@@ -1,11 +1,15 @@
 """The MCP vs web vs closed-book benchmark helpers (scripts/mcp_benchmark.py)."""
 
+import csv
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -300,3 +304,59 @@ def test_a_tree_that_outlives_the_kill_is_reported(tmp_path, monkeypatch):
     finally:
         process.kill()
         process.wait()
+
+
+@pytest.mark.parametrize("failure", ["exit_code", "launch", "kill_timeout", "guard_timeout"])
+def test_windows_cleanup_failure_is_not_reported_as_confirmed_timeout(monkeypatch, failure):
+    monkeypatch.setattr(benchmark, "os", SimpleNamespace(name="nt"))
+    command = ["guard"]
+    guard = Mock(pid=42)
+    guard.wait.side_effect = [
+        subprocess.TimeoutExpired(command, 1),
+        subprocess.TimeoutExpired(command, benchmark.EXIT_WAIT)
+        if failure == "guard_timeout"
+        else 1,
+    ]
+    monkeypatch.setattr(benchmark.subprocess, "Popen", Mock(return_value=guard))
+    kill = ["taskkill", "/F", "/T", "/PID", "42"]
+    calls = []
+
+    def run_taskkill(args, *, check=False, timeout=None, **_kwargs):
+        calls.append((args, timeout))
+        if failure == "launch":
+            raise FileNotFoundError("taskkill")
+        if failure == "kill_timeout":
+            raise subprocess.TimeoutExpired(args, timeout)
+        result = subprocess.CompletedProcess(args, int(failure == "exit_code"))
+        if check:
+            result.check_returncode()
+        return result
+
+    monkeypatch.setattr(benchmark.subprocess, "run", run_taskkill)
+    with pytest.raises(benchmark.TreeNotStopped):
+        benchmark.run_tree(command, cwd=".", stdout=None, timeout=1)
+    assert calls == [(kill, benchmark.EXIT_WAIT)]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires Windows taskkill and tasklist")
+def test_windows_timeout_stops_the_client_the_guard_launched(tmp_path):
+    guard = (
+        "import subprocess, sys\n"
+        "client = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(15)'])\n"
+        "print(client.pid, flush=True)\n"
+        "client.wait()\n"
+    )
+    pids = tmp_path / "client.pid"
+    with pids.open("w", encoding="utf-8") as stream, pytest.raises(subprocess.TimeoutExpired):
+        benchmark.run_tree(
+            [sys.executable, "-c", guard], cwd=str(tmp_path), stdout=stream, timeout=4
+        )
+    child_pid = int(pids.read_text(encoding="utf-8"))
+    tasks = subprocess.run(
+        ["tasklist", "/FI", f"PID eq {child_pid}", "/FO", "CSV", "/NH"],
+        check=True,
+        capture_output=True,
+        timeout=10,
+    )
+    rows = csv.reader(tasks.stdout.decode("ascii", errors="replace").splitlines())
+    assert all(len(row) < 2 or row[1] != str(child_pid) for row in rows)

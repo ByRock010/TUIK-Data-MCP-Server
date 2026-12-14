@@ -106,13 +106,17 @@ def _wait_for_group(process: subprocess.Popen, seconds: float) -> bool:
 def stop_tree(process: subprocess.Popen) -> None:
     """Stop a process started by `run_tree` and every process it launched."""
     if os.name == "nt":
-        subprocess.run(
-            ["taskkill", "/F", "/T", "/PID", str(process.pid)],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
-        )  # fmt: skip
         try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=True,
+                timeout=EXIT_WAIT,
+            )
             process.wait(timeout=EXIT_WAIT)
-        except subprocess.TimeoutExpired as error:
+        except (OSError, subprocess.SubprocessError) as error:
+            # The guard can exit on its own even if taskkill failed to stop its client.
             raise TreeNotStopped(process.pid) from error
         return
     for sig, seconds in ((signal.SIGTERM, TERM_GRACE), (signal.SIGKILL, EXIT_WAIT)):
@@ -127,15 +131,15 @@ def stop_tree(process: subprocess.Popen) -> None:
 
 
 def run_tree(command: list[str], *, cwd: str, stdout, timeout: float) -> int:
-    """Run a command in its own process group and stop the whole group on timeout.
+    """Run a command and stop its process tree on timeout.
 
     A budget guard launches the client as its own child, so stopping only the direct
     child would leave the client running and making billable requests. The timeout is
-    raised only after every process of the group has exited.
+    raised only after process-tree cleanup succeeds.
     """
     process = subprocess.Popen(
         command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=stdout,
-        stderr=subprocess.DEVNULL, start_new_session=True,
+        stderr=subprocess.DEVNULL, start_new_session=os.name != "nt",
     )  # fmt: skip
     try:
         return process.wait(timeout=timeout)
