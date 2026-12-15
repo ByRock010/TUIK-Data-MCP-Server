@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows
   `build_tuik_report(xlsx=true)` adds editable evidence and source tables (#97).
   `scripts/replay_sector_briefing.py` rebuilds every example offline from the
   retained official responses and keeps their recorded retrieval times.
+  The public HTTP server also exposes the `sector_briefing` prompt.
 
 - Opt-in TÜİK file prefetch after discovery and at server startup. Reuse the
   paced download path, retain original source provenance and keep speculative

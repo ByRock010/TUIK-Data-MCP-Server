@@ -115,6 +115,10 @@ labour force methodology document (benchmark A01).
 
 {RECOVERY}"""
 
+    register_sector_briefing(mcp)
+
+
+def register_sector_briefing(mcp: FastMCP) -> None:
     @mcp.prompt(title="Sector briefing")
     def sector_briefing(
         sector: Sector, language: Language = "tr", theme: ThemePreset = "publication"
