@@ -69,6 +69,9 @@ one heavy call runs at a time (HTTP 503 `busy` otherwise), with 150 heavy calls
 and 40 saves (reports, refreshes, workbooks and calculations or charts with
 `save=true`) per day. Quota exhaustion returns HTTP 429. A chart that exceeds the
 inline response limit returns its summary with instructions for saving the image.
+A heavy call may run for 90 seconds; every other request returns HTTP 504
+`request_timeout` after 30 seconds. On a 0.1-CPU, 512 MiB container, a report
+with PowerPoint, Word, PDF and XLSX took 42 seconds and used about 420 MiB.
 One artifact download runs at a time. Request and regular response bodies are
 capped at 64 KiB and 128 KiB, artifact downloads at 12 MiB, and outbound files
 at 8 MiB. Saved artifacts are capped at 128 MiB in

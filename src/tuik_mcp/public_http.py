@@ -31,6 +31,9 @@ WRITES = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHin
 MIB = 1024 * 1024
 MAX_RESOURCE_RESPONSE = 12 * MIB
 QUERY_SNAPSHOT_BYTES = 8 * MIB
+# Reports, PDF/Word rendering and full-file scans need more than the 30 s transport
+# deadline on a small shared CPU; only one heavy call runs at a time.
+HEAVY_DEADLINE = 90
 HEAVY_PER_DAY = 150
 SAVES_PER_DAY = 40
 PUBLIC_TOOLS = (
@@ -191,6 +194,7 @@ class PublicBoundary(MCPHTTPBoundary):
         if kind == "heavy":
             self.heavy_day.used += 1
             self.save_day.used += int(save)
+            self.extend_deadline(request, HEAVY_DEADLINE)
         self.active.add(kind)
         try:
             return await self.run_connected(request, body, limit)

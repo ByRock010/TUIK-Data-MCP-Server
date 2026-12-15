@@ -9,7 +9,7 @@ import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from tuik_mcp import public_http, server
+from tuik_mcp import http_transport, public_http, server
 from tuik_mcp.http_transport import MAX_REQUEST, MAX_RESPONSE
 from tuik_mcp.models.chart import ChartResponse
 from tuik_mcp.public_http import PUBLIC_TOOLS, PublicBoundary, create_public_app
@@ -246,3 +246,60 @@ async def test_public_heavy_calls_are_serialized_and_capped(tmp_path, monkeypatc
         monkeypatch.setattr(public_http, "HEAVY_PER_DAY", 0)
         capped = await http.post("/mcp", json=tool_call("query_tuik_dimensions", {}))
         assert capped.status_code == 429 and capped.json() == {"error": "heavy_limit"}
+
+
+def slow_source(delay):
+    async def source(request):
+        if request.url.path == "/api/tr/dataflows":
+            await asyncio.sleep(delay["dataflows"])
+            return httpx.Response(200, content=(FIXTURES / "flows.json").read_bytes())
+        await asyncio.sleep(delay["csv"])
+        return httpx.Response(
+            200,
+            content=(FIXTURES / "data.csv").read_bytes(),
+            headers={"content-type": "text/csv"},
+        )
+
+    return httpx.MockTransport(source)
+
+
+async def test_heavy_calls_get_a_longer_deadline_than_light_calls(tmp_path, monkeypatch):
+    # Report and PDF rendering outlast the transport default on a small shared CPU.
+    monkeypatch.setattr(http_transport, "DEADLINE", 0.5)
+    monkeypatch.setattr(public_http, "HEAVY_DEADLINE", 3)
+    delay = {"dataflows": 1.0, "csv": 0.0}
+    app = create_public_app(ORIGIN, upstream_transport=slow_source(delay), artifact_dir=tmp_path)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=ORIGIN, headers=ACCEPT
+        ) as http,
+    ):
+        light = await http.post("/mcp", json=tool_call("get_tuik_resource", {"resource_id": FLOW}))
+        assert light.status_code == 504 and light.json() == {"error": "request_timeout"}
+
+        # Past the light deadline but within the heavy one.
+        delay.update(dataflows=0.0, csv=1.0)
+        read = tool_call("get_tuik_data", {"resource_id": FLOW, "limit": 1})
+        heavy = await http.post("/mcp", json=read)
+        assert heavy.status_code == 200
+        assert heavy.json()["result"]["structuredContent"]["status"] == "ok"
+
+
+async def test_heavy_calls_still_stop_at_their_deadline(tmp_path, monkeypatch):
+    monkeypatch.setattr(http_transport, "DEADLINE", 0.5)
+    monkeypatch.setattr(public_http, "HEAVY_DEADLINE", 1)
+    delay = {"dataflows": 0.0, "csv": 3.0}
+    app = create_public_app(ORIGIN, upstream_transport=slow_source(delay), artifact_dir=tmp_path)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=ORIGIN, headers=ACCEPT
+        ) as http,
+    ):
+        read = tool_call("get_tuik_data", {"resource_id": FLOW, "limit": 1})
+        slow = await http.post("/mcp", json=read)
+        assert slow.status_code == 504 and slow.json() == {"error": "request_timeout"}
+        # The timed-out call released its heavy slot.
+        other = await http.post("/mcp", json=tool_call("inspect_tuik_data", {"resource_id": FLOW}))
+        assert other.status_code != 503
