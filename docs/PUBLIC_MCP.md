@@ -40,6 +40,12 @@ results and request its first three CSV rows with the official source link.
 Repeat after the preview has idled. Record the client, result and published URL
 in [#103](https://github.com/ByRock010/TUIK-Data-MCP-Server/issues/103).
 
+For a [sector briefing](SECTOR_BRIEFINGS.md), select `sector_briefing` in the
+client's prompt menu or request it through MCP `prompts/get`. Use the returned
+arguments with `build_tuik_report`, then read `report.xlsx`, `report.pptx` and
+`report.pdf` from its manifest via `resources/read`. If a live source changed,
+use the retained replay described in the sector briefing guide.
+
 ## Published transport verification
 
 On 8 December 2026, the Python and TypeScript MCP SDKs (both 1.30.0)
