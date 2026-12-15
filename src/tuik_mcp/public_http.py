@@ -23,6 +23,7 @@ from tuik_mcp.clients.hosted import HostedHttpClient
 from tuik_mcp.config import Settings
 from tuik_mcp.hosted_limits import Counter, RequestBudget
 from tuik_mcp.http_transport import MAX_CONNECTIONS, MAX_RESPONSE, MCPHTTPBoundary, PayloadLimit
+from tuik_mcp.prompts import register_sector_briefing
 from tuik_mcp.services.catalog import CatalogService
 from tuik_mcp.services.files import finish_worker
 
@@ -223,6 +224,7 @@ def create_public_app(
         artifact_max_file_bytes=8 * MIB,
         artifact_max_jobs=1,
         artifact_retain_sources=False,
+        **Settings.prefetch_env(),
     )
     configured = artifact_dir or os.environ.get("TUIK_PUBLIC_ARTIFACT_DIR")
     scratch = None if configured else tempfile.TemporaryDirectory(prefix="tuik-public-")
@@ -254,6 +256,7 @@ def create_public_app(
     for tool in PUBLIC_TOOLS:
         writes = tool.__name__ in SAVE_TOOLS or tool.__name__ in OPTIONAL_SAVE_TOOLS
         mcp.add_tool(tool, annotations=WRITES if writes else READ_ONLY, structured_output=False)
+    register_sector_briefing(mcp)
     mcp.resource(
         "tuik-artifact://{artifact_id}/{name}",
         name="tuik_artifact_file",
@@ -266,6 +269,7 @@ def create_public_app(
     async def sweep_periodically():
         while True:
             await asyncio.sleep(3600)
+            catalog.files.log_prefetch_diagnostics()
             try:
                 await finish_worker(store.sweep)
             except (OSError, ArtifactError):
@@ -277,6 +281,7 @@ def create_public_app(
             root.mkdir(mode=0o700, parents=True, exist_ok=True)
             await finish_worker(store.sweep)
             async with sdk_lifespan(app):
+                catalog.start_prefetch()
                 sweeper = asyncio.create_task(sweep_periodically())
                 try:
                     yield

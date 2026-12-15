@@ -237,6 +237,7 @@ def create_hosted_app(
         artifact_max_file_bytes=8 * MIB,
         artifact_max_jobs=1,
         artifact_retain_sources=False,
+        **Settings.prefetch_env(),
     )
     admission = Admission(config.issuer_url)
     issuer_http = httpx.AsyncClient(
@@ -272,6 +273,7 @@ def create_hosted_app(
     async def sweep_periodically():
         while True:
             await asyncio.sleep(3600)
+            files.log_prefetch_diagnostics()
             for store in stores.values():
                 try:
                     await finish_worker(store.sweep)
@@ -308,6 +310,7 @@ def create_hosted_app(
                     artifacts=stores[key],
                 )
             async with sdk_lifespan(app):
+                next(iter(catalogs.values())).start_prefetch()
                 sweeper = asyncio.create_task(sweep_periodically())
                 try:
                     yield
@@ -319,6 +322,7 @@ def create_hosted_app(
             admission.close()
             for catalog in catalogs.values():
                 await catalog.close()
+            await files.close()
             await upstream.close()
             await issuer_http.aclose()
 

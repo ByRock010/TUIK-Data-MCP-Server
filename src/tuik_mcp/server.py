@@ -37,6 +37,7 @@ async def lifespan(server: FastMCP) -> AsyncIterator[App]:
     http = HttpClient(Settings.from_env())
     service = CatalogService(http)
     try:
+        service.start_prefetch()
         yield App(service)
     finally:
         await service.close()
@@ -215,7 +216,7 @@ async def get_tuik_resource(
     resource_id: Annotated[str, Field(max_length=200)], ctx: Context
 ) -> CallToolResult:
     """Inspect metadata, downloads and a bulletin's related datasets with reusable flow: IDs."""
-    return reply(await respond(service(ctx).resource(resource_id)))
+    return reply(await respond(service(ctx).resource_with_prefetch(resource_id)))
 
 
 @mcp.tool(structured_output=False)
@@ -411,8 +412,9 @@ async def build_tuik_report(
     docx: bool = False,
     docx_template: DocxTemplate | None = None,
     pdf: bool = False,
+    xlsx: bool = False,
 ) -> CallToolResult:
-    """Build an evidence-bound report that every renderer (PowerPoint, PDF, Word) reads.
+    """Build a report and render its validated evidence as Excel, PowerPoint, PDF or Word.
 
     spec.evidence resolves against reviewed recipes only (see get_tuik_observations):
     - observation: one published value; filters leave one series, read at period.
@@ -446,11 +448,14 @@ async def build_tuik_report(
     header/footer text with the placeholders {title}, {report_id}, {status}, {cutoff}
     and {organization}.
     Pass pdf=true (needs the pdf-out extra) to add a searchable vector PDF
-    drawn from the same report.json.
+    drawn from the same report.json. Pass xlsx=true for an editable evidence
+    workbook. A theme in spec applies to the XLSX, PPTX and PDF versions.
     """
     return reply(
         await respond(
-            service(ctx).report(spec, pptx=pptx, docx=docx, docx_template=docx_template, pdf=pdf)
+            service(ctx).report(
+                spec, pptx=pptx, docx=docx, docx_template=docx_template, pdf=pdf, xlsx=xlsx
+            )
         )
     )
 

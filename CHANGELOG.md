@@ -8,10 +8,35 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Three pinned sector briefing packs share a report bundle across XLSX, PPTX
+  and PDF. Select Turkish or English and a validated institutional theme.
+  `build_tuik_report(xlsx=true)` adds editable evidence and source tables (#97).
+  `scripts/replay_sector_briefing.py` rebuilds every example offline from the
+  retained official responses and keeps their recorded retrieval times.
+  The public HTTP server also exposes the `sector_briefing` prompt.
+
+- Opt-in TÜİK file prefetch after discovery and at server startup. Reuse the
+  paced download path, retain original source provenance and keep speculative
+  files inside the existing byte budget (#170).
+
+- Export the 2025 ADNKS province population as a Turkish PNG or SVG map from
+  the regional comparison command. Include exact values, the İBBS–HDX
+  crosswalk and the attributed HDX boundary snapshot (#107).
+
+- Summarize reviewed sector benchmark runs by client, condition and task.
+  The [offline reporter](docs/verification/issue-100/README.md#report-reviewed-client-runs)
+  tracks missing attempts, costs and upstream failures against the frozen
+  matrix and the current file delivery capabilities (#100).
+
 - Audit Natural Earth and OCHA HDX against the 81-province crosswalk and record
   a bounded HDX geometry candidate for the #107 choropleth decision.
 
 ### Changed
+
+- PDF reports are reproducible: the same `report.json` renders the same bytes,
+  with or without `SOURCE_DATE_EPOCH`, and the document dates are the report's
+  latest source retrieval time instead of the render time, as in the PowerPoint
+  and Word outputs.
 
 - Serve all fifteen tools and the `tuik-artifact://` resource from the anonymous
   public HTTP server. Saved artifacts live in one shared, unguessable-ID store that
@@ -28,6 +53,9 @@ All notable changes to this project are documented here. The format follows
   issuing a duplicate import (#108).
 
 - Enforce the hosted download interval across callers, redirects and HTTP retries (#103).
+
+- Make the hosted request cancellation test trigger its deadline after the
+  upstream call starts, avoiding timing-dependent CI failures.
 
 ## [0.5.0] - 2026-12-06
 

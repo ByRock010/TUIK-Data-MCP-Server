@@ -55,6 +55,7 @@ from tuik_mcp.utils.rendering import rendered
 
 PPTX_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 OPERATIONS = {
     "tr": {
@@ -644,6 +645,7 @@ class ReportService:
         docx: bool = False,
         docx_template: DocxTemplate | dict | None = None,
         pdf: bool = False,
+        xlsx: bool = False,
     ) -> Report:
         if type(pptx) is not bool:
             raise ValueError("pptx must be a boolean")
@@ -651,6 +653,8 @@ class ReportService:
             raise ValueError("docx must be a boolean")
         if type(pdf) is not bool:
             raise ValueError("pdf must be a boolean")
+        if type(xlsx) is not bool:
+            raise ValueError("xlsx must be a boolean")
         if docx_template is not None and not docx:
             raise ValueError("docx_template applies only with docx=true")
         renderers = []
@@ -687,6 +691,10 @@ class ReportService:
                     "pdf_unavailable", "Install tuik-mcp with the [pdf-out] extra.", PORTAL
                 ) from exc
             renderers.append(("pdf", "report.pdf", "application/pdf", render_pdf))
+        if xlsx:
+            from tuik_mcp.reports.xlsx import render_xlsx
+
+            renderers.append(("xlsx", "report.xlsx", XLSX_TYPE, render_xlsx))
 
         report, cache = await self.resolve_report(spec)
         if report.status != "rejected":
@@ -766,8 +774,10 @@ class ReportService:
         all_labels = labels_of(evidence)
         all_periods = set().union(*(f.periods for f in facts.values()))
         problems: list[str] = []
-        for name in ("title", "subtitle", "audience"):
-            value = getattr(spec, name)
+        headings = {"title": spec.title, "subtitle": spec.subtitle, "audience": spec.audience}
+        if spec.theme is not None:
+            headings["theme.header"] = spec.theme.header
+        for name, value in headings.items():
             if value:
                 _, found = check_text(value, [], {}, language, all_labels, all_periods)
                 problems += [f"{name}: {p}" for p in found]
@@ -881,8 +891,11 @@ class ReportService:
                 "sources": sources,
             }.get(section.kind, [])
 
+        spec_identity = spec.model_dump(mode="json")
+        if spec.theme is None:
+            spec_identity.pop("theme")
         identity = {
-            "spec": spec.model_dump(mode="json"),
+            "spec": spec_identity,
             "snapshots": sorted({(i.key, i.source.snapshot_id) for i in evidence}),
         }
         canonical = json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
