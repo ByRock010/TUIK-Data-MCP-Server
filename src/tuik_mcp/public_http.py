@@ -23,6 +23,7 @@ from tuik_mcp.clients.hosted import HostedHttpClient
 from tuik_mcp.config import Settings
 from tuik_mcp.hosted_limits import Counter, RequestBudget
 from tuik_mcp.http_transport import MAX_CONNECTIONS, MAX_RESPONSE, MCPHTTPBoundary, PayloadLimit
+from tuik_mcp.prompts import register_sector_briefing
 from tuik_mcp.services.catalog import CatalogService
 from tuik_mcp.services.files import finish_worker
 
@@ -255,6 +256,7 @@ def create_public_app(
     for tool in PUBLIC_TOOLS:
         writes = tool.__name__ in SAVE_TOOLS or tool.__name__ in OPTIONAL_SAVE_TOOLS
         mcp.add_tool(tool, annotations=WRITES if writes else READ_ONLY, structured_output=False)
+    register_sector_briefing(mcp)
     mcp.resource(
         "tuik-artifact://{artifact_id}/{name}",
         name="tuik_artifact_file",

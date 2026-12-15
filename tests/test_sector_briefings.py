@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import importlib.util
 import json
 import time
@@ -7,7 +8,10 @@ from io import BytesIO
 from pathlib import Path
 from typing import get_args
 
+import httpx
 import pytest
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
 from openpyxl import load_workbook
 from PIL import Image
 from pydantic import ValidationError
@@ -15,11 +19,22 @@ from test_observations import labour_catalog
 from test_reports import DATA, calculation, observation, read, report_spec, summary
 
 from tuik_mcp.models.report import Report, ReportTheme
+from tuik_mcp.public_http import create_public_app
 from tuik_mcp.reports.sectors import PINS, Sector, sector_spec
 from tuik_mcp.reports.xlsx import render_xlsx
 from tuik_mcp.server import respond
 
 ROOT = Path(__file__).parents[1]
+
+
+@pytest.fixture
+def replay_module():
+    spec = importlib.util.spec_from_file_location(
+        "replay_sector_briefing", ROOT / "scripts/replay_sector_briefing.py"
+    )
+    replay = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(replay)
+    return replay
 
 
 @pytest.mark.parametrize("sector", get_args(Sector))
@@ -171,18 +186,54 @@ async def test_report_theme_cannot_add_an_unbound_directional_claim(tmp_path):
     assert payload["artifact"] is None
 
 
-async def test_every_pinned_example_replays_from_the_retained_sources(tmp_path):
+async def test_public_sector_briefing_delivers_all_formats(tmp_path, replay_module):
+    pytest.importorskip("pptx")
+    pytest.importorskip("reportlab")
+    origin = "https://public.example.test"
+    transport = replay_module.Replay()
+    app = create_public_app(origin, upstream_transport=transport, artifact_dir=tmp_path)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as http,
+        streamable_http_client(f"{origin}/mcp", http_client=http) as (receive, send, _),
+        ClientSession(receive, send) as session,
+    ):
+        await session.initialize()
+        prompts = await session.list_prompts()
+        assert {prompt.name for prompt in prompts.prompts} == {"sector_briefing"}
+        prompt = await session.get_prompt("sector_briefing", {"sector": "local_policy"})
+        assert transport.served is None
+        (message,) = prompt.messages
+        arguments = json.loads(message.content.text.split("\n\n", 2)[-1])
+        result = await session.call_tool("build_tuik_report", arguments)
+        report = result.structuredContent
+        assert report["status"] == "ok", result
+
+        manifest_uri = report["artifact"]["manifest_uri"]
+        (content,) = (await session.read_resource(manifest_uri)).contents
+        manifest = json.loads(content.text)
+        files = {item["name"]: item for item in manifest["files"]}
+        for name, signature in (
+            ("report.xlsx", b"PK\x03\x04"),
+            ("report.pptx", b"PK\x03\x04"),
+            ("report.pdf", b"%PDF-"),
+        ):
+            item = files[name]
+            (content,) = (await session.read_resource(item["uri"])).contents
+            downloaded = base64.b64decode(content.blob)
+            assert downloaded.startswith(signature)
+            assert hashlib.sha256(downloaded).hexdigest() == item["sha256"]
+    assert not transport.unknown
+
+
+async def test_every_pinned_example_replays_from_the_retained_sources(tmp_path, replay_module):
     # A clean checkout reproduces all three files after TÜİK republishes a pinned file.
     pytest.importorskip("pptx")
     pytest.importorskip("reportlab")
-    spec = importlib.util.spec_from_file_location(
-        "replay_sector_briefing", ROOT / "scripts/replay_sector_briefing.py"
-    )
-    replay = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(replay)
-    transport = replay.Replay()
-    results = await replay.build(transport, tmp_path, replay.examples("all", "all"))
-    assert not transport.unknown and replay.complete(results), results
+    transport = replay_module.Replay()
+    selected = replay_module.examples("all", "all")
+    results = await replay_module.build(transport, tmp_path, selected)
+    assert not transport.unknown and replay_module.complete(results), results
     values = {(r["sector"], r["language"]): r["values"] for r in results}
     assert values["finance", "tr"] == {
         "cpi": "140,77",
