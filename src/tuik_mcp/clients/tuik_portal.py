@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import math
 import re
 import time
@@ -69,23 +70,54 @@ class Press(BaseModel):
     metadatas: list[dict] = Field(default_factory=list)
 
 
+def schema_problem(exc: ValidationError) -> str:
+    """Where the first validation error is, by our model's field names and error type.
+
+    Never echoes source values: they are untrusted and may be large."""
+    error = exc.errors()[0]
+    field = ".".join(str(part) for part in error["loc"]) or "<root>"
+    return f"field '{field}' ({error['type']})"
+
+
 def parse(model, payload, url):
     try:
         return model.model_validate(payload)
     except ValidationError as exc:
-        raise SourceError("malformed_response", "TÜİK JSON has an unexpected schema", url) from exc
+        raise SourceError(
+            "malformed_response", f"TÜİK JSON has an unexpected schema: {schema_problem(exc)}", url
+        ) from exc
 
 
-def parse_each(model, items, url):
+class Entries(list):
+    """The valid entries of a source list, with how many were left out and why."""
+
+    skipped: int = 0
+    problem: str | None = None
+
+
+def parse_each(model, items, url) -> Entries:
     """Valid catalog entries; one malformed entry must not hide the rest of the catalog."""
-    parsed = []
+    parsed = Entries()
     for item in items:
         try:
             parsed.append(model.model_validate(item))
-        except ValidationError:
-            continue
+        except ValidationError as exc:
+            parsed.skipped += 1
+            parsed.problem = parsed.problem or schema_problem(exc)
     if items and not parsed:
-        raise SourceError("malformed_response", "TÜİK JSON has an unexpected schema", url)
+        raise SourceError(
+            "malformed_response",
+            f"TÜİK JSON has an unexpected schema in all {len(items)} entries: {parsed.problem}",
+            url,
+        )
+    if parsed.skipped:
+        logging.getLogger(__name__).warning(
+            "tuik_entries_skipped url=%s skipped=%d total=%d problem=%s",
+            url,
+            parsed.skipped,
+            len(items),
+            parsed.problem,
+        )
     return parsed
 
 
@@ -216,7 +248,7 @@ class TuikPortal:
         except (KeyError, TypeError, ValidationError) as exc:
             raise SourceError("malformed_response", "Invalid TÜİK theme", url) from exc
 
-    async def flows(self) -> list[Flow]:
+    async def flows(self) -> Entries:
         url = f"{PORTAL}/api/tr/dataflows"
         payload = await self.http.json("GET", url)
         if not isinstance(payload, list):
