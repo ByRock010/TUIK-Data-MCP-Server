@@ -46,6 +46,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Give heavy public HTTP calls a 90-second deadline instead of 30 seconds, so
+  reports with PDF or Word output finish on Render's free instance. Other
+  requests keep the 30-second deadline.
+
 - Follow the portal's new file links (`/api/tr/data/<kind>/<id>/download`)
   and dataflow IDs (`DF_X,1.0`). Bulletin file and `flow:` IDs stay the same,
   so pinned reports resolve again. In live lookups one malformed catalog
