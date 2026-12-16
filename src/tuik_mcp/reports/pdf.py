@@ -164,6 +164,9 @@ def graph(chart: Chart, language: str):
     padding = (high - low) * 0.07 if high != low else abs(high) * 0.07 or 1
     if chart.type == "bar":
         low, high = low - (padding if low < 0 else 0), high + (padding if high > 0 else 0)
+        if low == high:
+            # Give all-zero bars an axis range while keeping the baseline at zero.
+            high = padding
     else:
         low, high = low - padding, high + padding
     # Round, evenly spaced gridlines; the axis spans exactly the first to the last tick.
