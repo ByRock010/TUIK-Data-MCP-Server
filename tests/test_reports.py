@@ -585,7 +585,11 @@ async def test_gaps_adjustment_and_method_notes_become_limitations(tmp_path, mon
     assert any("2025-06 için değer yok (no source record for 2025-06)" in i for i in limitations)
     assert any("2025-01–2026-03 aralığındaki her dönem" in i for i in limitations)
     assert any("arındırılmamış değerler birlikte" in i for i in limitations)
-    assert f"{LABOUR.title} kaynak notu: {note}" in limitations
+    # A Turkish report names the source by TÜİK's own title, as its source list does;
+    # a note without a Turkish translation is kept in its original language.
+    (source,) = [s for s in payload["sections"][-1]["items"] if f"({RESOURCE})" in s]
+    title = source.removeprefix("TÜİK, ").split(f" ({RESOURCE})")[0]
+    assert title != LABOUR.title and f"{title} kaynak notu: {note}" in limitations
     (absent,) = findings(payload)
     assert absent["text"] == "İşsizlik Oranı (%) (Arındırılmamış): 2025-06, değer yok."
     chart = payload["sections"][1]["chart"]

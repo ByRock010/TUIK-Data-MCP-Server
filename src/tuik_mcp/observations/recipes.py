@@ -84,6 +84,8 @@ class Recipe:
     delimiter: str = ";"
     decimal_separator: str = ","
     notes: tuple[str, ...] = ()
+    # The same notes for Turkish reports, in the same order.
+    notes_tr: tuple[str, ...] = ()
 
     def concepts(self) -> tuple[str, ...]:
         """Every non-attribute column concept the recipe requires."""
@@ -158,6 +160,10 @@ RECIPES = (
             "Seasonal and calendar adjustment are recipe-defined: the seasonally "
             "adjusted CPI is the separate DF_TUFE_SDMX_TT05 family.",
         ),
+        notes_tr=(
+            "Mevsim ve takvim etkisi durumu tarifte tanımlanmıştır: mevsim etkisinden "
+            "arındırılmış TÜFE ayrı DF_TUFE_SDMX_TT05 ailesindedir.",
+        ),
     ),
     Recipe(
         id="labour-monthly-core",
@@ -216,6 +222,12 @@ RECIPES = (
             "periods are still refused.",
             "Province codes are recipe-defined from the published province names.",
         ),
+        notes_tr=(
+            "Yaş grubu aynı oranlar için bir yılda “Toplam”, diğer yıllarda “Uygulanabilir "
+            "değil” olarak yayımlanır; gözlemleri ayırmaz. Aynı döneme ait ikinci bir değer "
+            "yine reddedilir.",
+            "İl kodları, yayımlanan il adlarından tarif tarafından atanır.",
+        ),
     ),
     Recipe(
         id="trade-terms-gold-excluded",
@@ -238,6 +250,10 @@ RECIPES = (
             "One file mixes monthly, quarterly and annual observations; select "
             "Gözlem Sıklığı before comparing periods.",
         ),
+        notes_tr=(
+            "Dosya aylık, çeyreklik ve yıllık gözlemleri birlikte içerir; dönemleri "
+            "karşılaştırmadan önce Gözlem Sıklığı seçilmelidir.",
+        ),
     ),
     Recipe(
         id="trade-export-unit-value-gold-excluded",
@@ -259,6 +275,11 @@ RECIPES = (
             "Values are an index of US dollar unit values, not dollar amounts.",
             "One file mixes monthly, quarterly and annual observations; select "
             "Gözlem Sıklığı before comparing periods.",
+        ),
+        notes_tr=(
+            "Değerler ABD doları bazlı birim değer endeksidir, dolar tutarı değildir.",
+            "Dosya aylık, çeyreklik ve yıllık gözlemleri birlikte içerir; dönemleri "
+            "karşılaştırmadan önce Gözlem Sıklığı seçilmelidir.",
         ),
     ),
     Recipe(
@@ -285,6 +306,10 @@ RECIPES = (
         notes=(
             "A published 0 is a true zero or less than half the unit; it stays a "
             "valid 0. Confidential cells are empty and never become zero.",
+        ),
+        notes_tr=(
+            "Yayımlanan 0 gerçek sıfırdır ya da birimin yarısından küçüktür; geçerli 0 "
+            "olarak kalır. Gizli hücreler boştur ve hiçbir zaman sıfıra dönüşmez.",
         ),
     ),
 )

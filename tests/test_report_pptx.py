@@ -25,6 +25,7 @@ from test_reports import (  # noqa: E402
 from tuik_mcp.models.calculation import UnitSpec  # noqa: E402
 from tuik_mcp.models.report import Chart, ChartLine, Report  # noqa: E402
 from tuik_mcp.reports import pptx as renderer  # noqa: E402
+from tuik_mcp.reports.templates import short_id, status_label  # noqa: E402
 from tuik_mcp.server import respond  # noqa: E402
 
 PPTX_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -99,7 +100,8 @@ async def test_turkish_briefing_is_editable_and_matches_the_report(tmp_path):
     section = report.sections[1].table
     assert [cell.text for cell in table.rows[0].cells] == section.columns
     assert [[cell.text for cell in row.cells] for row in list(table.rows)[1:]] == [
-        [r.label, r.period, r.value, r.status, r.id] for r in section.rows
+        [r.label, r.period, r.value, status_label(r.status, "tr"), short_id(r.id)]
+        for r in section.rows
     ]
 
     # A native line chart whose embedded data are the report's points; gaps stay empty.

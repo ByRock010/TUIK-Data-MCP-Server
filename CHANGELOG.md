@@ -46,6 +46,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Turkish reports read cleanly: evidence status shows as `geçerli`, sources
+  carry TÜİK's own title and recipe notes appear in Turkish, times show to the
+  minute in UTC, table IDs elide only the middle of the digest, and annual
+  values no longer get a seasonal-adjustment caveat. PDF charts use round,
+  evenly spaced gridlines with the unit on each label. `report.json` keeps
+  machine values.
+
 - Preserve the authenticated hosted worker's request and parse quotas across
   restarts on the same private volume (#103).
 
