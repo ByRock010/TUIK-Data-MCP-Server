@@ -7,7 +7,7 @@ import httpx
 from pydantic import AwareDatetime, BaseModel, Field
 
 from tuik_mcp.clients.base import HttpClient, SourceError
-from tuik_mcp.clients.tuik_portal import Flow, Press, SearchPage, envelope, parse
+from tuik_mcp.clients.tuik_portal import Flow, Press, SearchPage, envelope, parse, parse_each
 from tuik_mcp.config import PORTAL, Settings
 from tuik_mcp.models.common import now
 
@@ -67,7 +67,7 @@ class CrawlSource:
         data = await self.http.json("GET", url)
         if not isinstance(data, list):
             raise SourceError("malformed_response", "Expected a dataflow catalog", url)
-        return [parse(CrawlFlow, item, url) for item in data]
+        return parse_each(CrawlFlow, data, url)
 
     async def themes(self) -> list[ThemeNode]:
         url = PORTAL + "/api/tr/data/statistical-themes"

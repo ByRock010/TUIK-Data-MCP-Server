@@ -46,6 +46,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Follow the portal's new file links (`/api/tr/data/<kind>/<id>/download`)
+  and dataflow IDs (`DF_X,1.0`). Bulletin file and `flow:` IDs stay the same,
+  so pinned reports resolve again. One malformed catalog entry is now left
+  out instead of failing the whole dataflow catalog.
+
 - Preserve the authenticated hosted worker's request and parse quotas across
   restarts on the same private volume (#103).
 

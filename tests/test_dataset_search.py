@@ -151,15 +151,23 @@ async def test_validation_happens_before_http(datasets, kwargs):
 )
 async def test_malformed_catalog_is_reported_and_not_cached(datasets, update):
     service, calls, _, records = datasets
-    original = records[0].copy()
-    records[0].update(update)
+    originals = [record.copy() for record in records]
+    for record in records:
+        record.update(update)
     with pytest.raises(SourceError) as exc:
         await service.search_datasets("işsizlik")
     assert exc.value.code == "malformed_response"
     assert exc.value.source_url.endswith("/api/tr/dataflows")
-    records[0] = original
+    records[:] = originals
     assert (await service.search_datasets("işsizlik")).total == 3
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize("update", [{"id": "../../bad"}, {"downloadable": "true"}])
+async def test_one_malformed_catalog_entry_is_left_out(datasets, update):
+    service, _, _, records = datasets
+    records[1].update(update)
+    assert (await service.search_datasets("işsizlik")).total == 2
 
 
 async def test_empty_catalog_has_provenance(datasets):
