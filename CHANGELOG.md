@@ -46,6 +46,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Give heavy public HTTP calls a 90-second deadline instead of 30 seconds, so
+  reports with PDF or Word output finish on Render's free instance. Other
+  requests keep the 30-second deadline.
+
 - Preserve the authenticated hosted worker's request and parse quotas across
   restarts on the same private volume (#103).
 
