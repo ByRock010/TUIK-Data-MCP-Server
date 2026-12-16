@@ -48,8 +48,9 @@ All notable changes to this project are documented here. The format follows
 
 - Follow the portal's new file links (`/api/tr/data/<kind>/<id>/download`)
   and dataflow IDs (`DF_X,1.0`). Bulletin file and `flow:` IDs stay the same,
-  so pinned reports resolve again. One malformed catalog entry is now left
-  out instead of failing the whole dataflow catalog; dataset search warns how
+  so pinned reports resolve again. In live lookups one malformed catalog
+  entry is now left out instead of failing the whole dataflow catalog, while
+  full index rebuilds still abort before the alias moves; dataset search warns how
   many were left out, and schema errors name the failing field. Live TÜİK
   contracts now run daily instead of weekly.
 
