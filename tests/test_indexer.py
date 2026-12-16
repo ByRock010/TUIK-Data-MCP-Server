@@ -5,11 +5,13 @@ import os
 import uuid
 from argparse import Namespace
 from datetime import UTC, datetime
+from pathlib import Path
 
 import httpx
 import pytest
 from test_metadata_crawl import Source
 
+from tuik_mcp.clients.crawl import CrawlSource
 from tuik_mcp.search import indexer
 from tuik_mcp.search.crawl import MetadataCrawler
 from tuik_mcp.search.documents import IndexDocument
@@ -243,6 +245,48 @@ async def test_incremental_cli_reuses_state_and_failures_keep_state(tmp_path):
     store.reject = {"flow:DF_ISGUCU_AYLIK_TEMEL_ISGUCU_C+V1.0"}
     assert await run(args, source=Source(), store=store) == 1
     assert json.loads(args.report.read_text())["failure_count"] == 1
+    assert args.state.read_bytes() == state
+
+
+class CatalogSource(Source):
+    """Source whose dataflow catalog goes through the real CrawlSource parsing."""
+
+    def __init__(self):
+        super().__init__()
+        rows = json.loads((Path(__file__).parent / "fixtures/crawl/flows.json").read_text())
+        # The portal's current ID style ("DF_X,1.0") must crawl like the old one.
+        self.rows = [
+            dict(row, id=",".join(row["id"].split("+V")), version=row["id"].split("+V")[1])
+            for row in rows
+        ]
+
+    async def flows(self):
+        self.calls.append("flows")
+        rows = self.rows
+
+        class Http:
+            async def json(self, method, url):
+                return json.loads(json.dumps(rows))
+
+        return await CrawlSource(Http()).flows()
+
+
+async def test_one_malformed_catalog_row_aborts_a_full_rebuild_and_keeps_the_alias(tmp_path):
+    store = FakeStore()
+    source = CatalogSource()
+    assert await run(arguments(tmp_path, full=True), source=source, store=store) == 0
+    served = set(store.indices[ALIAS + "-v1"])
+    assert store.aliases[ALIAS] == [ALIAS + "-v1"]
+    assert {f"flow:{row['id'].replace(',', '+V')}" for row in source.rows} <= served
+    state = (tmp_path / "state.json").read_bytes()
+
+    source.rows[0]["downloadable"] = "true"
+    args = arguments(tmp_path, full=True)
+    assert await run(args, source=source, store=store) == 1
+    report = json.loads(args.report.read_text())
+    assert report["status"] == "error" and not report["state_committed"]
+    assert store.aliases[ALIAS] == [ALIAS + "-v1"] and ALIAS + "-v2" not in store.indices
+    assert set(store.indices[ALIAS + "-v1"]) == served
     assert args.state.read_bytes() == state
 
 
