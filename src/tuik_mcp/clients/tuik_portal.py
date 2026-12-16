@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import math
 import re
 import time
@@ -7,7 +8,7 @@ from io import BytesIO
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import httpx
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from tuik_mcp.config import PORTAL
 from tuik_mcp.identities import file_keys, search_id
@@ -45,6 +46,17 @@ class Flow(BaseModel):
     category: FlowCategory | None = None
     footnotes: list[str] = Field(default_factory=list)
 
+    @field_validator("id", mode="before")
+    @classmethod
+    def portal_id(cls, value):
+        # The catalog moved from "DF_X+V1.0" to "DF_X,1.0"; flow: IDs keep the first form,
+        # which the portal still accepts in file URLs.
+        if isinstance(value, str):
+            match = re.fullmatch(r"([A-Z0-9_]{1,150}),([0-9]+(?:\.[0-9]+){1,3})", value)
+            if match:
+                return f"{match[1]}+V{match[2]}"
+        return value
+
 
 class Press(BaseModel):
     id: int
@@ -58,11 +70,65 @@ class Press(BaseModel):
     metadatas: list[dict] = Field(default_factory=list)
 
 
+def schema_problem(exc: ValidationError) -> str:
+    """Where the first validation error is, by our model's field names and error type.
+
+    Never echoes source values: they are untrusted and may be large."""
+    error = exc.errors()[0]
+    field = ".".join(str(part) for part in error["loc"]) or "<root>"
+    return f"field '{field}' ({error['type']})"
+
+
 def parse(model, payload, url):
     try:
         return model.model_validate(payload)
     except ValidationError as exc:
-        raise SourceError("malformed_response", "TÜİK JSON has an unexpected schema", url) from exc
+        raise SourceError(
+            "malformed_response", f"TÜİK JSON has an unexpected schema: {schema_problem(exc)}", url
+        ) from exc
+
+
+class Entries(list):
+    """The valid entries of a source list, with how many were left out and why."""
+
+    skipped: int = 0
+    problem: str | None = None
+
+
+def parse_each(model, items, url) -> Entries:
+    """Valid catalog entries; one malformed entry must not hide the rest of the catalog."""
+    parsed = Entries()
+    for item in items:
+        try:
+            parsed.append(model.model_validate(item))
+        except ValidationError as exc:
+            parsed.skipped += 1
+            parsed.problem = parsed.problem or schema_problem(exc)
+    if items and not parsed:
+        raise SourceError(
+            "malformed_response",
+            f"TÜİK JSON has an unexpected schema in all {len(items)} entries: {parsed.problem}",
+            url,
+        )
+    if parsed.skipped:
+        logging.getLogger(__name__).warning(
+            "tuik_entries_skipped url=%s skipped=%d total=%d problem=%s",
+            url,
+            parsed.skipped,
+            len(items),
+            parsed.problem,
+        )
+    return parsed
+
+
+# The portal served files from /api/tr/data/downloads?t=<list>&p=...; it now also serves
+# /api/tr/data/<kind>/<uuid>/download. Both are throttled bulletin file downloads.
+DOWNLOAD_PATH = re.compile(
+    r"/api/tr/data/(?:downloads|[a-z][a-z-]{0,39}/[A-Za-z0-9-]{1,80}/download)"
+)
+# Without a t parameter, the bulletin list the entry came from stands in for it, so file IDs
+# stay the same when the portal changes link style.
+LIST_KINDS = {"tables": "t", "statisticalTables": "i", "reports": "r"}
 
 
 def envelope(payload, url):
@@ -182,12 +248,12 @@ class TuikPortal:
         except (KeyError, TypeError, ValidationError) as exc:
             raise SourceError("malformed_response", "Invalid TÜİK theme", url) from exc
 
-    async def flows(self) -> list[Flow]:
+    async def flows(self) -> Entries:
         url = f"{PORTAL}/api/tr/dataflows"
         payload = await self.http.json("GET", url)
         if not isinstance(payload, list):
             raise SourceError("malformed_response", "Expected a dataflow list", url)
-        return [parse(Flow, item, url) for item in payload]
+        return parse_each(Flow, payload, url)
 
     @staticmethod
     def flow_resource(flow: Flow) -> TuikResource:
@@ -263,7 +329,11 @@ class TuikPortal:
         if str(press.id) != number:
             raise SourceError("malformed_response", "Bulletin identifier mismatch", url)
         links = []
-        for entry in press.tables + press.statisticalTables + press.reports:
+        lists = []
+        entries = [
+            (entry, kind) for name, kind in LIST_KINDS.items() for entry in getattr(press, name)
+        ]
+        for entry, kind in entries:
             if not isinstance(entry.get("url"), str):
                 continue
             try:
@@ -278,11 +348,11 @@ class TuikPortal:
                             format=entry.get("type"),
                         )
                     )
+                    lists.append(parse_qs(urlsplit(link).query).get("t", [kind])[0])
             except (ValueError, KeyError):
                 continue
         # The same title can appear as a bulletin table (t=t) and a longer statistical
         # table (t=i); these are different files, so the list parameter is the discriminator.
-        lists = [parse_qs(urlsplit(link.source_url).query).get("t", [""])[0] for link in links]
         keys = file_keys([(link.title, kind) for link, kind in zip(links, lists, strict=True)])
         for link, key in zip(links, keys, strict=True):
             try:
@@ -323,8 +393,8 @@ class TuikPortal:
     @staticmethod
     def is_download(url: str) -> bool:
         parsed = urlsplit(url)
-        return (
-            parsed.hostname == "veriportali.tuik.gov.tr" and parsed.path == "/api/tr/data/downloads"
+        return parsed.hostname == "veriportali.tuik.gov.tr" and bool(
+            DOWNLOAD_PATH.fullmatch(parsed.path)
         )
 
     def download_delay(self, link: DownloadLink) -> float:

@@ -5,6 +5,7 @@ service then runs the same claim checks as on host narrative, so a template can
 never state more than its evidence.
 """
 
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from tuik_mcp.models.report import ClaimBinding, Evidence
@@ -67,6 +68,53 @@ TEXT = {
         "missing": "no value",
     },
 }
+
+
+STATUS = {
+    "tr": {"valid": "geçerli", "missing": "eksik", "undefined": "tanımsız"},
+    "en": {"valid": "valid", "missing": "missing", "undefined": "undefined"},
+}
+
+
+def status_label(status: str, language: str) -> str:
+    """Reader-facing evidence status; report.json keeps the machine value."""
+    return STATUS[language].get(status, status)
+
+
+def short_id(value: str | None, limit: int = 24) -> str:
+    """An evidence ID short enough for a table cell; the full ID stays in the data files.
+
+    Long IDs keep their start and their distinguishing end (record number, period or
+    extremum); only the middle of the digest is elided."""
+    if not value or len(value) <= limit:
+        return value or ""
+    head = limit * 2 // 3
+    return value[:head] + "…" + value[-(limit - head - 1) :]
+
+
+def moment(value: datetime) -> str:
+    """A retrieval time for readers: minutes in UTC, never microseconds."""
+    return value.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def span(first: datetime, last: datetime) -> str:
+    """A retrieval window in minutes, with seconds only when they tell the ends apart."""
+    if first == last:
+        return moment(first)
+    start, end = moment(first), moment(last)
+    if start != end:
+        return f"{start} – {end}"
+    first, last = first.astimezone(UTC), last.astimezone(UTC)
+    return f"{first:%Y-%m-%d %H:%M:%S} – {last:%H:%M:%S} UTC"
+
+
+def release(value: str | None) -> str | None:
+    """A published release time as TÜİK states it (local time), without seconds."""
+    if not value:
+        return value
+    day, _, time = value.partition("T")
+    time = time[:5]
+    return day if time in ("", "00:00") else f"{day} {time}"
 
 
 def shown(evidence: Evidence, value: Decimal, language: str) -> str:

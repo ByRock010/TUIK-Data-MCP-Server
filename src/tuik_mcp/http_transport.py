@@ -56,7 +56,8 @@ class MCPHTTPBoundary:
         try:
             request = Request(scope, receive)
             try:
-                async with asyncio.timeout(DEADLINE):
+                async with asyncio.timeout(DEADLINE) as deadline:
+                    request.state.deadline = deadline
                     response = await self.dispatch(request)
             except TimeoutError:
                 response = self.answer(504, "request_timeout")
@@ -72,6 +73,11 @@ class MCPHTTPBoundary:
                     response_bytes,
                     int((time.monotonic() - started) * 1000),
                 )
+
+    @staticmethod
+    def extend_deadline(request: Request, seconds: float) -> None:
+        """Allow this request up to `seconds` from now instead of the default deadline."""
+        request.state.deadline.reschedule(asyncio.get_running_loop().time() + seconds)
 
     async def run_connected(self, request: Request, body: bytes, limit: int):
         # The JSON transport does not consume disconnect messages while awaiting a reply.

@@ -2,6 +2,7 @@ import base64
 import hashlib
 import importlib.util
 import json
+import re
 import time
 from datetime import datetime
 from io import BytesIO
@@ -265,3 +266,24 @@ async def test_every_pinned_example_replays_from_the_retained_sources(tmp_path, 
         assert report["timeline"]["retrieved_to"] == report["retrieved_at"]
         replayed = datetime.fromisoformat(result["replayed_at"])
         assert max(times) < replayed and result["retrieved_at"] == report["retrieved_at"]
+
+
+async def test_turkish_local_policy_report_reads_cleanly(tmp_path, replay_module):
+    # Review of the municipal briefing: no English working text, readable times and no
+    # seasonal-adjustment caveat on annual values.
+    pytest.importorskip("pptx")
+    pytest.importorskip("reportlab")
+    transport = replay_module.Replay()
+    selected = replay_module.examples("local_policy", "tr")
+    results = await replay_module.build(transport, tmp_path, selected)
+    assert not transport.unknown and replay_module.complete(results), results
+    report = json.loads((tmp_path / "local_policy-tr-report.json").read_bytes())
+    sections = {section["kind"]: section for section in report["sections"]}
+    text = report["limitations"] + sections["sources"]["items"]
+    assert not any("mevsim" in line or "takvim" in line for line in report["limitations"])
+    english = ("Only the cells", "Province codes", "Age dependency", "is `Toplam`")
+    assert not any(word in line for line in text for word in english), text
+    assert not any(re.search(r"\d{2}:\d{2}:\d{2}\.\d{6}", line) for line in text), text
+    assert any(line.startswith("İl kodları, ") or "İl kodları" in line for line in text)
+    # report.json keeps machine values; readers see labels.
+    assert {row["status"] for row in sections["table"]["table"]["rows"]} == {"valid"}

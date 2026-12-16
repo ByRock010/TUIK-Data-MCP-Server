@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from tuik_mcp.clients.base import HttpClient
-from tuik_mcp.clients.tuik_portal import SearchItem, normalize_result
+from tuik_mcp.clients.tuik_portal import SearchItem, TuikPortal, normalize_result
 from tuik_mcp.config import PORTAL, Settings
 from tuik_mcp.identities import digest, file_keys, key_parts, search_id, slug
 from tuik_mcp.server import respond
@@ -236,5 +236,84 @@ async def test_each_search_kind_resolves_with_its_type_filter(type_id, kind):
         resolved = await fresh().resource(resource_id)
         assert requests[0]["typeIds"] == [type_id]
         assert resolved.download_links[0].source_url.endswith(f"type{type_id}")
+    finally:
+        await http.close()
+
+
+async def test_new_portal_link_style_keeps_bulletin_file_ids():
+    old = json.loads((FIXTURES / "press.json").read_text())
+    new = json.loads((FIXTURES / "press.json").read_text())
+    for name in ("tables", "statisticalTables", "reports"):
+        for number, entry in enumerate(new["data"][name]):
+            if "/api/tr/data/downloads" in entry.get("url", ""):
+                entry["url"] = f"{PORTAL}/api/tr/data/table/{number:08d}-aaaa/download?ts=1"
+
+    def links(payload):
+        def handler(request):
+            if request.url.path == "/api/tr/press/57987":
+                return httpx.Response(200, json=payload)
+            return httpx.Response(200, json=json.loads((FIXTURES / "flows.json").read_text()))
+
+        return handler
+
+    ids = []
+    for payload in (old, new):
+        http, fresh = service(links(payload))
+        try:
+            bulletin = await fresh().resource("press:57987")
+            ids.append([link.resource_id for link in bulletin.download_links])
+        finally:
+            await http.close()
+    assert ids[0] and ids[0] == ids[1]
+
+
+def test_new_portal_download_path_is_a_throttled_download():
+    assert TuikPortal.is_download(f"{PORTAL}/api/tr/data/table/77ab2321-dae7/download?ts=1")
+    assert TuikPortal.is_download(f"{PORTAL}/api/tr/data/downloads?t=i&p=x")
+    assert TuikPortal.is_download(f"{PORTAL}/api/tr/data/statistical-table/7aec-36/download")
+    assert not TuikPortal.is_download(f"{PORTAL}/api/tr/data/table/x/other")
+    assert not TuikPortal.is_download("https://example.com/api/tr/data/table/x/download")
+
+
+async def test_one_malformed_dataflow_does_not_hide_the_catalog():
+    flows = json.loads((FIXTURES / "flows.json").read_text())
+
+    def handler(request):
+        return httpx.Response(200, json=[*flows, {"id": "not a flow id", "name": "x"}])
+
+    http, fresh = service(handler)
+    try:
+        resource = await fresh().resource("flow:" + flows[0]["id"])
+        assert resource.id == "flow:" + flows[0]["id"]
+    finally:
+        await http.close()
+
+    def broken(request):
+        return httpx.Response(200, json=[{"id": "not a flow id", "name": "x"}])
+
+    http, fresh = service(broken)
+    try:
+        error = await respond(fresh().resource("flow:" + flows[0]["id"]))
+        assert error["code"] == "malformed_response"
+    finally:
+        await http.close()
+
+
+async def test_new_catalog_id_style_keeps_flow_ids():
+    flows = json.loads((FIXTURES / "flows.json").read_text())
+    code, version = flows[0]["id"].split("+V")
+    renamed = [
+        dict(flow, id=",".join(flow["id"].split("+V")), version=flow["id"].split("+V")[1])
+        for flow in flows
+    ]
+
+    def handler(request):
+        return httpx.Response(200, json=renamed)
+
+    http, fresh = service(handler)
+    try:
+        resource = await fresh().resource(f"flow:{code}+V{version}")
+        assert resource.id == f"flow:{code}+V{version}"
+        assert resource.source_url.endswith(f"TR,{code},{version}")
     finally:
         await http.close()

@@ -46,6 +46,25 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Turkish reports read cleanly: evidence status shows as `geçerli`, sources
+  carry TÜİK's own title and recipe notes appear in Turkish, times show to the
+  minute in UTC, table IDs elide only the middle of the digest, and annual
+  values no longer get a seasonal-adjustment caveat. PDF charts use round,
+  evenly spaced gridlines with the unit on each label. `report.json` keeps
+  machine values.
+
+- Give heavy public HTTP calls a 90-second deadline instead of 30 seconds, so
+  reports with PDF or Word output finish on Render's free instance. Other
+  requests keep the 30-second deadline.
+
+- Follow the portal's new file links (`/api/tr/data/<kind>/<id>/download`)
+  and dataflow IDs (`DF_X,1.0`). Bulletin file and `flow:` IDs stay the same,
+  so pinned reports resolve again. In live lookups one malformed catalog
+  entry is now left out instead of failing the whole dataflow catalog, while
+  full index rebuilds still abort before the alias moves; dataset search warns how
+  many were left out, and schema errors name the failing field. Live TÜİK
+  contracts now run daily instead of weekly.
+
 - Preserve the authenticated hosted worker's request and parse quotas across
   restarts on the same private volume (#103).
 

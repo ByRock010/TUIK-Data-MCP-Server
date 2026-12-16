@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from tuik_mcp.clients.base import HttpClient, SourceError
 from tuik_mcp.config import PORTAL, Settings
+from tuik_mcp.server import respond
 from tuik_mcp.services.catalog import CatalogService
 
 
@@ -151,15 +152,30 @@ async def test_validation_happens_before_http(datasets, kwargs):
 )
 async def test_malformed_catalog_is_reported_and_not_cached(datasets, update):
     service, calls, _, records = datasets
-    original = records[0].copy()
-    records[0].update(update)
+    originals = [record.copy() for record in records]
+    for record in records:
+        record.update(update)
     with pytest.raises(SourceError) as exc:
         await service.search_datasets("işsizlik")
     assert exc.value.code == "malformed_response"
+    assert f"all {len(originals)} entries: field '{next(iter(update))}" in str(exc.value)
     assert exc.value.source_url.endswith("/api/tr/dataflows")
-    records[0] = original
+    records[:] = originals
     assert (await service.search_datasets("işsizlik")).total == 3
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize("update", [{"id": "../../bad"}, {"downloadable": "true"}])
+async def test_one_malformed_catalog_entry_is_left_out(datasets, update):
+    service, _, _, records = datasets
+    records[1].update(update)
+    result = await service.search_datasets("işsizlik")
+    assert result.total == 2
+    # The omission is visible, names the field and never echoes the source value.
+    (warning,) = [w for w in result.warnings if "left out 1 malformed" in w]
+    assert f"field '{next(iter(update))}'" in warning and "bad" not in warning
+    missing = await respond(service.resource("flow:DF_TEST_B+V1.0"))
+    assert missing["code"] == "not_found" and "left out 1 malformed" in missing["message"]
 
 
 async def test_empty_catalog_has_provenance(datasets):

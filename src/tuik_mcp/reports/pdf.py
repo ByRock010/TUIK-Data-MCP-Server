@@ -1,6 +1,7 @@
 """Render validated Report JSON as a bounded, searchable PDF using packaged fonts."""
 
 import hashlib
+import math
 import re
 from datetime import UTC
 from html import escape
@@ -31,7 +32,7 @@ from reportlab.platypus.doctemplate import LayoutError
 from tuik_mcp.clients.base import SourceError
 from tuik_mcp.models.report import Chart, Evidence, Report
 from tuik_mcp.reports.render import LABELS
-from tuik_mcp.reports.templates import TEXT
+from tuik_mcp.reports.templates import TEXT, release, short_id, span, status_label
 from tuik_mcp.reports.theme import INSTITUTIONAL_ACCENT, logo_box, report_theme
 from tuik_mcp.utils.normalization import official_url
 
@@ -119,6 +120,31 @@ def source_numbers(items: list[Evidence], entries: dict) -> str:
     )
 
 
+def nice_ticks(low: float, high: float, count: int = 5) -> tuple[list[float], int]:
+    """Evenly spaced round ticks (1, 2, 2.5 or 5 × 10^n) covering [low, high], and decimals."""
+    span = (high - low) / max(1, count - 1)
+    power = 10 ** math.floor(math.log10(span))
+    step = next(power * f for f in (1, 2, 2.5, 5, 10) if power * f >= span * (1 - 1e-9))
+    first = math.floor(low / step + 1e-9) * step
+    ticks = [first]
+    while ticks[-1] < high - step * 1e-9:
+        ticks.append(first + len(ticks) * step)
+    decimals = max(0, -math.floor(math.log10(step) + 1e-9))
+    if abs(step * 10**decimals - round(step * 10**decimals)) > 1e-6:
+        decimals += 1
+    return ticks, decimals
+
+
+def tick_label(value: float, decimals: int, language: str, percent: bool) -> str:
+    text = f"{value:,.{decimals}f}"
+    if language == "tr":
+        text = text.translate(str.maketrans(",.", ".,"))
+        if percent:
+            return "-%" + text[1:] if text.startswith("-") else "%" + text
+        return text
+    return text + "%" if percent else text
+
+
 def graph(chart: Chart, language: str):
     periods = sorted({point.period for line in chart.series for point in line.points})
     valid = [
@@ -136,7 +162,17 @@ def graph(chart: Chart, language: str):
     if chart.type == "bar":
         low, high = min(low, 0), max(high, 0)
     padding = (high - low) * 0.07 if high != low else abs(high) * 0.07 or 1
-    low, high = low - padding, high + padding
+    if chart.type == "bar":
+        low, high = low - (padding if low < 0 else 0), high + (padding if high > 0 else 0)
+        if low == high:
+            # Give all-zero bars an axis range while keeping the baseline at zero.
+            high = padding
+    else:
+        low, high = low - padding, high + padding
+    # Round, evenly spaced gridlines; the axis spans exactly the first to the last tick.
+    gridlines, decimals = nice_ticks(low, high)
+    low, high = gridlines[0], gridlines[-1]
+    percent = chart.unit.kind == "percent"
     left, bottom, width, height = 60, 34, BODY_WIDTH - 74, 132
     drawing = Drawing(BODY_WIDTH, 178)
 
@@ -146,13 +182,10 @@ def graph(chart: Chart, language: str):
     def x(index):
         return left + (index + 0.5) * width / len(periods)
 
-    for step in range(5):
-        magnitude = low + step * (high - low) / 4
+    for magnitude in gridlines:
         axis_y = y(magnitude)
         drawing.add(Line(left, axis_y, left + width, axis_y, strokeColor=RULE))
-        label = f"{magnitude:.3g}"
-        if language == "tr":
-            label = label.replace(".", ",")
+        label = tick_label(magnitude, decimals, language, percent)
         drawing.add(
             String(
                 left - 7,
@@ -340,11 +373,10 @@ def render_pdf(canonical_json: bytes) -> bytes:
     story += [
         para(labels["dates"], "heading"),
         para(f"{labels['cutoff']} · {timeline.data_cutoff or labels['none']}"),
-        para(f"{labels['release']} · {timeline.latest_release or unknown}", "muted"),
+        para(f"{labels['release']} · {release(timeline.latest_release) or unknown}", "muted"),
         para(f"{labels['observation']} · {timeline.latest_observation or unknown}", "muted"),
         para(
-            f"{labels['retrieved']} · {timeline.retrieved_from.isoformat()} – "
-            f"{timeline.retrieved_to.isoformat()}",
+            f"{labels['retrieved']} · {span(timeline.retrieved_from, timeline.retrieved_to)}",
             "muted",
         ),
     ]
@@ -398,8 +430,8 @@ def render_pdf(canonical_json: bytes) -> bytes:
                         row.label,
                         period,
                         row.value or "—",
-                        f"{row.status} · {method}",
-                        f"{ref} · {row.id or row.evidence}",
+                        f"{status_label(row.status, report.language)} · {method}",
+                        f"{ref} · {short_id(row.id or row.evidence)}",
                     ]
                 )
             story.append(table(rows, (0.24, 0.13, 0.21, 0.16, 0.26)))

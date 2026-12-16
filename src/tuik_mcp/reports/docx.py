@@ -38,7 +38,7 @@ from tuik_mcp.config import ALLOWED_HOSTS
 from tuik_mcp.models.report import Chart, Report, Section
 
 from .docx_template import PLACEHOLDER, DocxTemplate
-from .templates import TEXT
+from .templates import TEXT, release, short_id, span, status_label
 
 MAX_REPORT_BYTES = 2 * 1024 * 1024
 MAX_DOCUMENT_BYTES = 12 * 1024 * 1024
@@ -331,11 +331,9 @@ class Brief:
         for text in (report.subtitle, report.audience):
             if text:
                 self.paragraph(text, "Subtitle")
-        retrieved = timeline.retrieved_from.isoformat()
-        if timeline.retrieved_to != timeline.retrieved_from:
-            retrieved += f" – {timeline.retrieved_to.isoformat()}"
+        retrieved = span(timeline.retrieved_from, timeline.retrieved_to)
         lines = [
-            (labels["release"], timeline.latest_release or unknown),
+            (labels["release"], release(timeline.latest_release) or unknown),
             (labels["observation"], timeline.latest_observation or unknown),
             (labels["retrieved"], retrieved),
             (
@@ -365,7 +363,13 @@ class Brief:
             self.table(
                 section.table.columns,
                 [
-                    [r.label, r.period or "", r.value or "", r.status, r.id or ""]
+                    [
+                        r.label,
+                        r.period or "",
+                        r.value or "",
+                        status_label(r.status, self.language),
+                        short_id(r.id),
+                    ]
                     for r in section.table.rows
                 ],
                 numeric={2},
