@@ -192,19 +192,33 @@ class CatalogService:
         self.cache.set("record:" + result.id, result, 3600)
 
     async def _datasets(self) -> tuple[datetime, list[TuikResource]]:
+        retrieved_at, resources, _ = await self._catalog()
+        return retrieved_at, resources
+
+    async def _catalog(self) -> tuple[datetime, list[TuikResource], str | None]:
+        """The live catalog, its retrieval time and a note on entries it left out."""
         # Share one catalog fetch across discovery/detail and concurrent tool calls.
         async with self._dataset_lock:
             cached = self._dataset_cache.get("datasets")
             if cached is not None:
-                return cached
+                # Evaluation snapshots seed "datasets" alone; they have no note.
+                return (*cached, self._dataset_cache.get("datasets:note") or None)
             flows = await self.portal.flows()
             retrieved_at = now()
             resources = [self.portal.flow_resource(flow) for flow in flows]
             for resource in resources:
                 resource.retrieved_at = retrieved_at
-            result = (retrieved_at, resources)
-            self._dataset_cache.set("datasets", result, 3600)
-            return result
+            skipped = getattr(flows, "skipped", 0)
+            note = (
+                f"The live catalog left out {skipped} malformed dataflow entr"
+                f"{'y' if skipped == 1 else 'ies'} ({flows.problem}); "
+                "their flow: IDs are unavailable until TÜİK corrects them."
+                if skipped
+                else ""
+            )
+            self._dataset_cache.set("datasets", (retrieved_at, resources), 3600)
+            self._dataset_cache.set("datasets:note", note, 3600)
+            return retrieved_at, resources, note or None
 
     async def search_index(
         self,
@@ -244,7 +258,7 @@ class CatalogService:
             downloadable_only=downloadable_only,
             theme=theme,
         )
-        retrieved_at, datasets = await self._datasets()
+        retrieved_at, datasets, catalog_note = await self._catalog()
         themes = None
         if args.theme is not None:
             # Both backends compare exact stored names; resolve case-insensitively here.
@@ -280,6 +294,8 @@ class CatalogService:
             )
         # Indexed totals exclude this page's omissions; omissions beyond it are unknown.
         total = hits.total - stale - changed if hits.total is not None else len(results)
+        if catalog_note:
+            hits.warnings.append(catalog_note)
         self.files.prefetch(islice(self._download_candidates(results), PREFETCH_PER_TOOL))
         return DatasetSearchResponse(
             query=args.query,
@@ -488,12 +504,17 @@ class CatalogService:
                         related.available_formats = list(dataset.available_formats)
                         related.downloadable = "csv" in dataset.available_formats
         elif resource_id.startswith("flow:"):
-            _, datasets = await self._datasets()
+            _, datasets, catalog_note = await self._catalog()
             result = next((dataset for dataset in datasets if dataset.id == resource_id), None)
             if result is None:
                 raise SourceError(
                     "not_found",
-                    "Dataflow is absent from the current public catalog",
+                    " ".join(
+                        filter(
+                            None,
+                            ["Dataflow is absent from the current public catalog.", catalog_note],
+                        )
+                    ),
                     f"{PORTAL}/api/tr/dataflows",
                 )
         else:

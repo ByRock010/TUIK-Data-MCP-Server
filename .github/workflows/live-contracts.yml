@@ -2,8 +2,9 @@ name: Live TÜİK contracts
 
 on:
   schedule:
-    # Weekly, Monday 06:17 UTC (09:17 Europe/Istanbul).
-    - cron: "17 6 * * 1"
+    # Daily 06:17 UTC (09:17 Europe/Istanbul): the hosted server depends on these
+    # portal contracts, so a format change should surface within a day, not a week.
+    - cron: "17 6 * * *"
   workflow_dispatch:
     inputs:
       exercise_failure:
@@ -25,7 +26,7 @@ concurrency:
 
 jobs:
   contracts:
-    name: Weekly upstream contracts (optional)
+    name: Daily upstream contracts (optional)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

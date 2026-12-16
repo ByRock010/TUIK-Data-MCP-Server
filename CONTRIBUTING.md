@@ -234,7 +234,7 @@ like the other CI jobs, this check runs from the PR revision with read-only acce
 
 The check validates source/target names; the rulesets enforce PRs, reviews and CI.
 It does not prove a branch's historical creation point. No signed-commit or linear
-history requirement is enabled. Weekly live TÜİK checks remain optional.
+history requirement is enabled. Daily live TÜİK checks remain optional.
 
 Offline branch-policy regression checks (also run in CI):
 
@@ -246,7 +246,7 @@ See [GitHub's ruleset documentation](https://docs.github.com/en/repositories/con
 
 ## Live upstream contract monitoring
 
-`Live TÜİK contracts` runs weekly on Monday at 06:17 UTC (09:17 Istanbul),
+`Live TÜİK contracts` runs daily at 06:17 UTC (09:17 Istanbul),
 separately from CI. It runs `pytest -m live -k 'not test_live_mcp_workflow'`
 and the MCP stdio smoke script (the full MCP workflow runs only once),
 sequentially with the existing HTTP pacing; it never crawls files. Keep this

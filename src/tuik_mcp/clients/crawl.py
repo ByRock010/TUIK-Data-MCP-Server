@@ -67,6 +67,8 @@ class CrawlSource:
         data = await self.http.json("GET", url)
         if not isinstance(data, list):
             raise SourceError("malformed_response", "Expected a dataflow catalog", url)
+        # Strict: a full rebuild must abort before the alias moves rather than publish an
+        # index without the malformed entry. Live lookups (TuikPortal.flows) skip it instead.
         return [parse(CrawlFlow, item, url) for item in data]
 
     async def themes(self) -> list[ThemeNode]:

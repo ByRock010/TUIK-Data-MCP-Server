@@ -127,13 +127,16 @@ async def test_malformed_links_do_not_hide_valid_bulletin_datasets(bulletin):
 
 async def test_catalog_failure_preserves_bulletin_and_is_not_cached(bulletin):
     service, calls, _, flows, _ = bulletin
-    original = flows[0]["id"]
-    flows[0]["id"] = "bad/id"
+    # One malformed entry is skipped; a catalog with no valid entry is a failure.
+    original = [flow["id"] for flow in flows]
+    for flow in flows:
+        flow["id"] = "bad/id"
     degraded = await service.resource("press:58347")
     assert degraded.title and degraded.source_url and degraded.related_datasets
     assert all(not item.downloadable for item in degraded.related_datasets)
     assert "malformed_response" in degraded.notes and "unconfirmed" in degraded.notes
-    flows[0]["id"] = original
+    for flow, identifier in zip(flows, original, strict=True):
+        flow["id"] = identifier
     assert (await service.resource("press:58347")).related_datasets[0].downloadable
     assert len(calls) == 4
 
