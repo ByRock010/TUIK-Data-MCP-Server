@@ -61,6 +61,9 @@ class WorkbookRecipe:
     notes: tuple[str, ...] = (
         "Only the cells reviewed for this exact workbook snapshot are normalized.",
     )
+    notes_tr: tuple[str, ...] = (
+        "Yalnızca bu çalışma kitabı anlık görüntüsünde incelenmiş hücreler normalize edilir.",
+    )
 
     @property
     def resource_ids(self) -> tuple[str, ...]:

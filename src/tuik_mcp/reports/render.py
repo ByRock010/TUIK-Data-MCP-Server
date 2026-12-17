@@ -10,7 +10,7 @@ import re
 
 from tuik_mcp.models.report import Report, Section
 
-from .templates import TEXT
+from .templates import TEXT, release, span, status_label
 
 # Markdown syntax, HTML, entities and autolinks (scheme `:`, `/`, `www.`, `a@b.c`).
 PUNCTUATION = re.compile(r"([\\`*_{}\[\]()#!|<>~&:/.])")
@@ -65,7 +65,10 @@ def section(item: Section, language: str) -> list[str]:
     if item.table is not None:
         lines += table(
             item.table.columns,
-            [[r.label, r.period, r.value, r.status, r.id] for r in item.table.rows],
+            [
+                [r.label, r.period, r.value, status_label(r.status, language), r.id]
+                for r in item.table.rows
+            ],
         )
     if item.chart is not None:
         chart = item.chart
@@ -98,10 +101,9 @@ def markdown(report: Report) -> str:
     lines += [
         f"## {labels['dates']}",
         "",
-        f"- {labels['release']}: {escape(timeline.latest_release or unknown)}",
+        f"- {labels['release']}: {escape(release(timeline.latest_release) or unknown)}",
         f"- {labels['observation']}: {escape(timeline.latest_observation or unknown)}",
-        f"- {labels['retrieved']}: {escape(timeline.retrieved_from.isoformat())} – "
-        f"{escape(timeline.retrieved_to.isoformat())}",
+        f"- {labels['retrieved']}: {escape(span(timeline.retrieved_from, timeline.retrieved_to))}",
         f"- {labels['cutoff']}: "
         + escape(timeline.data_cutoff.isoformat() if timeline.data_cutoff else labels["none"]),
         f"- {escape(report.report_id)} · {labels['status'][report.status]}",

@@ -26,6 +26,7 @@ from test_reports import (  # noqa: E402
 
 from tuik_mcp.models.report import Report  # noqa: E402
 from tuik_mcp.reports import docx as renderer  # noqa: E402
+from tuik_mcp.reports.templates import short_id, status_label
 from tuik_mcp.server import respond  # noqa: E402
 
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -82,7 +83,10 @@ async def test_turkish_brief_uses_real_structure_and_agrees_with_the_report(tmp_
     section = report.sections[1].table
     assert [[c.text for c in row.cells] for row in table.rows] == [
         section.columns,
-        *[[r.label, r.period, r.value, r.status, r.id] for r in section.rows],
+        *[
+            [r.label, r.period, r.value, status_label(r.status, "tr"), short_id(r.id)]
+            for r in section.rows
+        ],
     ]
     for each in document.tables:
         assert each.rows[0]._tr.trPr.find(qn("w:tblHeader")) is not None

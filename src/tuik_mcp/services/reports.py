@@ -41,7 +41,7 @@ from tuik_mcp.reports.claims import Fact, check_text, geography_terms
 from tuik_mcp.reports.docx_template import DocxTemplate
 from tuik_mcp.reports.numbers import display, unit_label
 from tuik_mcp.reports.render import markdown
-from tuik_mcp.reports.templates import TEXT, finding_text
+from tuik_mcp.reports.templates import TEXT, finding_text, moment, release, span
 from tuik_mcp.services.calculations import SOURCE_TYPES, csv_bytes, single
 from tuik_mcp.services.observations import (
     MAX_LISTED_VALUES,
@@ -98,7 +98,7 @@ LIMITS = {
             "{resource}: yayım tarihi bilinmediği için veri kesim tarihinden ({cutoff}) önce "
             "yayımlandığı doğrulanamıyor."
         ),
-        "vintage": "Kaynaklar farklı zamanlarda indirildi ({first} – {last}).",
+        "vintage": "Kaynaklar farklı zamanlarda indirildi ({span}).",
         "unverified": (
             "Doğrulanmamış taslak içerik: {count} metin kanıtla doğrulanamadı ve "
             "işaretlenerek bırakıldı."
@@ -128,7 +128,7 @@ LIMITS = {
             "{resource}: the release date is unknown, so release before the data cutoff "
             "({cutoff}) cannot be confirmed."
         ),
-        "vintage": "Sources were downloaded at different times ({first} – {last}).",
+        "vintage": "Sources were downloaded at different times ({span}).",
         "unverified": (
             "Unverified draft content: {count} texts could not be verified against the "
             "evidence and are kept, marked."
@@ -714,6 +714,14 @@ class ReportService:
         by_key = {item.key: item for item in evidence}
         facts = {item.key: fact(item) for item in evidence}
         limits = LIMITS[language]
+
+        def source_title(resource_id: str) -> str:
+            # Turkish reports cite TÜİK's own title; recipe titles are English working names.
+            loaded = cache[resource_id]
+            if language == "tr" and loaded.resource.title:
+                return loaded.resource.title
+            return loaded.recipe.title
+
         limitations: list[str] = []
 
         def limit(text: str) -> None:
@@ -752,12 +760,17 @@ class ReportService:
                 if getattr(item.adjustment, part) == "unknown"
             ]
             series_id = (item.source.resource_id, tuple(sorted(item.dimensions.items())))
+            # Annual values have no seasonal pattern to adjust; the note would only confuse.
+            if item.frequency == "year":
+                unknown_parts = []
             if unknown_parts and series_id not in adjustment_noted:
                 adjustment_noted.add(series_id)
                 what = limits["both"] if len(unknown_parts) == 2 else limits[unknown_parts[0]]
                 limit(limits["adjustment"].format(label=item.label, what=what))
-            for note in item.notes:
-                title = cache[item.source.resource_id].recipe.title
+            recipe = cache[item.source.resource_id].recipe
+            translated = language == "tr" and len(recipe.notes_tr) == len(item.notes)
+            for note in recipe.notes_tr if translated else item.notes:
+                title = source_title(item.source.resource_id)
                 limit(limits["note"].format(title=title, note=note))
 
         def mixed(items: list[Evidence], where: str) -> None:
@@ -863,11 +876,7 @@ class ReportService:
                     )
         retrieved = sorted({item.source.retrieved_at for item in evidence})
         if len(retrieved) > 1:
-            limit(
-                limits["vintage"].format(
-                    first=retrieved[0].isoformat(), last=retrieved[-1].isoformat()
-                )
-            )
+            limit(limits["vintage"].format(span=span(retrieved[0], retrieved[-1])))
         methods = [TEXT[language]["normalized"]]
         derived = [i for i in evidence if i.derived]
         for item in derived:
@@ -876,12 +885,12 @@ class ReportService:
             methods += [TEXT[language]["derived"], TEXT[language]["rounding"]]
         unknown = TEXT[language]["unknown"]
         sources = [
-            f"TÜİK, {cache[resource_id].recipe.title} ({resource_id}), "
+            f"TÜİK, {source_title(resource_id)} ({resource_id}), "
             f"{item.source.source_url}; {snapshot}; "
             + ("yayım" if language == "tr" else "released")
-            + f": {item.source.publication_date or unknown}; "
+            + f": {release(item.source.publication_date) or unknown}; "
             + ("erişim" if language == "tr" else "retrieved")
-            + f": {item.source.retrieved_at.isoformat()}"
+            + f": {moment(item.source.retrieved_at)}"
             for (resource_id, snapshot), item in resources.items()
         ]
         for section in sections:

@@ -12,8 +12,19 @@ import pdfplumber
 import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from test_observations import labour_catalog
-from test_reports import DATA, EVIDENCE, build, findings, host, read, report_spec, summary
+from test_observations import labour, labour_catalog
+from test_reports import (
+    DATA,
+    EVIDENCE,
+    RATE,
+    build,
+    findings,
+    host,
+    read,
+    report_spec,
+    rows,
+    summary,
+)
 
 from tuik_mcp.models.report import Report
 from tuik_mcp.server import respond
@@ -62,6 +73,17 @@ async def test_pdf_bundle_keeps_values_sources_and_vector_chart(tmp_path):
                 assert evidence.display in compact
         for index, page in enumerate(doc.pages, 1):
             assert page.extract_text().splitlines()[-1].endswith(str(index))
+
+
+async def test_pdf_renders_a_bar_chart_with_only_zero_values(tmp_path):
+    spec = report_spec(
+        {"kind": "chart", "chart": {"series": ["trend"], "type": "bar"}},
+        evidence=[EVIDENCE[-1] | {"period_to": "2025-02"}],
+    )
+    data = labour(*rows(RATE, {"2025-01": "0,0", "2025-02": "0,0"}))
+    _, content = await save_pdf(spec, tmp_path, data)
+    with pdfplumber.open(io.BytesIO(content)) as document:
+        assert any("%0,00" in page.extract_text() for page in document.pages)
 
 
 async def test_long_tables_repeat_headers_with_turkish_labels(tmp_path):

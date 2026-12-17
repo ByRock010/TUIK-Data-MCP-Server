@@ -31,7 +31,7 @@ from pptx.util import Emu, Inches, Pt
 
 from tuik_mcp.models.report import Chart, Evidence, Report, Section
 
-from .templates import TEXT
+from .templates import TEXT, moment, release, short_id, status_label
 from .theme import INSTITUTIONAL_ACCENT, logo_box, report_theme
 
 MAX_REPORT_BYTES = 2 * 1024 * 1024
@@ -298,13 +298,14 @@ class Deck:
             lines.append(self.labels["notes_evidence"])
         for item in items:
             source = item.source
-            value = item.display or f"{item.status}: {item.reason or self.words['missing']}"
-            released = source.publication_date or self.words["unknown"]
+            status = status_label(item.status, self.language)
+            value = item.display or f"{status}: {item.reason or self.words['missing']}"
+            released = release(source.publication_date) or self.words["unknown"]
             line = (
                 f"- {item.label} [{item.key}]: {value}; {self.labels['period']}: "
                 f"{self.period_of(item)}; {item.id or ''}; {source.source_url}; "
                 f"{self.labels['published']}: {released}; "
-                f"{self.labels['retrieved']}: {source.retrieved_at.isoformat()}; "
+                f"{self.labels['retrieved']}: {moment(source.retrieved_at)}; "
                 f"{source.snapshot_id}"
             )
             if item.formula:
@@ -336,7 +337,7 @@ class Deck:
         if when(timeline.retrieved_to) != retrieved:
             retrieved += f" – {when(timeline.retrieved_to)}"
         dates = labels["dates"].format(
-            release=timeline.latest_release or unknown,
+            release=release(timeline.latest_release) or unknown,
             observation=timeline.latest_observation or unknown,
             retrieved=retrieved,
             cutoff=timeline.data_cutoff.isoformat() if timeline.data_cutoff else labels["none"],
@@ -394,7 +395,16 @@ class Deck:
 
     def table_slide(self, section: Section):
         table = section.table
-        rows = [[r.label, r.period or "", r.value or "", r.status, r.id or ""] for r in table.rows]
+        rows = [
+            [
+                r.label,
+                r.period or "",
+                r.value or "",
+                status_label(r.status, self.language),
+                short_id(r.id),
+            ]
+            for r in table.rows
+        ]
         pages = [
             rows[i : i + TABLE_ROWS_PER_SLIDE] for i in range(0, len(rows), TABLE_ROWS_PER_SLIDE)
         ]

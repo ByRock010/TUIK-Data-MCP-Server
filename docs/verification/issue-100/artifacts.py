@@ -32,6 +32,7 @@ from test_reports import DATA
 from tuik_mcp.artifacts import MANIFEST
 from tuik_mcp.config import ALLOWED_HOSTS
 from tuik_mcp.models.report import Report
+from tuik_mcp.reports.templates import short_id, status_label
 from tuik_mcp.server import respond
 
 FORMATS = {"pptx": "report.pptx", "docx": "report.docx", "pdf": "report.pdf"}
@@ -43,11 +44,21 @@ def flat(text: str) -> str:
 
 
 def table_rows(report: Report) -> list[list[str]]:
+    """The table cells every renderer shows for report.json's rows.
+
+    Status is the reader-facing label and the ID its table-length form; the full ID
+    stays in evidence.csv and the workbook."""
     rows = []
     for section in report.sections:
         if section.table is not None:
             rows += [
-                [r.label, r.period or "", r.value or "", r.status, r.id or ""]
+                [
+                    r.label,
+                    r.period or "",
+                    r.value or "",
+                    status_label(r.status, report.language),
+                    short_id(r.id),
+                ]
                 for r in section.table.rows
             ]
     return rows
