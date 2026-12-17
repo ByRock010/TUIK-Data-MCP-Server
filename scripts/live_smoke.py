@@ -28,6 +28,7 @@ EXPECTED_TOOLS = frozenset(
         "inspect_tuik_data",
         "list_tuik_themes",
         "query_tuik_dimensions",
+        "query_tuik_sdmx",
         "read_tuik_document",
         "refresh_tuik_report",
         "search_tuik",
