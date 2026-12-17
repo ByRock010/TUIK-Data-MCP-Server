@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Public MCP deployments can opt in to lexical OpenSearch through
+  `TUIK_OPENSEARCH_URL` and fall back to catalog or portal search on failure.
+
 - Three pinned sector briefing packs share a report bundle across XLSX, PPTX
   and PDF. Select Turkish or English and a validated institutional theme.
   `build_tuik_report(xlsx=true)` adds editable evidence and source tables (#97).

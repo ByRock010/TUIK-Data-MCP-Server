@@ -126,6 +126,8 @@ class CalculationResponse(Provenance):
     resource_id: str
     recipe: RecipeRef
     snapshot_id: str
+    # The export used for this snapshot; source_url is the page readers can open.
+    file_url: str | None = None
     publication_date: str | None = None
     source_scope: Literal["whole_export", "reviewed_cells"]
     spec: CalculationSpec
@@ -156,6 +158,7 @@ class ReceiptFile(BaseModel):
     mime_type: str
     size: int = Field(ge=0)
     uri: str
+    url: str | None = None
 
 
 class ReceiptArtifact(BaseModel):

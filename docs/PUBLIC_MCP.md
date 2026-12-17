@@ -29,6 +29,32 @@ idle connection before sharing the URL. Render can roll back to a previous deplo
 [Blueprint documentation](https://render.com/docs/infrastructure-as-code) ·
 [Free service limits](https://render.com/docs/free)
 
+### Enable indexed search
+
+Use an OpenSearch cluster reachable from Render. An external cluster should use
+HTTPS and HTTP Basic authentication. If hosting the cluster on Render, use a
+Private Service in Frankfurt with a persistent disk. The public MCP can remain
+on its Free plan. The loopback address in the local Compose file is for local use.
+
+1. Build the `tuik-resources` alias with `tuik-mcp-index --full` using the index
+   writer's credentials. See [indexing](INDEXING.md) for incremental refreshes
+   and [content indexing](CONTENT_INDEX.md) for PDF and table search.
+2. In the existing Render service, open **Environment** and set
+   `TUIK_OPENSEARCH_URL` to the cluster URL. For Basic auth, include the
+   percent-encoded read-only credentials in the URL. Grant the public MCP user
+   search access to the alias and the backing indexes. Set
+   `TUIK_OPENSEARCH_INDEX` if using a different alias, or
+   `TUIK_OPENSEARCH_TIMEOUT_SECONDS` to override the 5-second default. Render
+   prompts for the URL when creating a Blueprint. Add it manually for an
+   existing service.
+3. Deploy and call `search_tuik` with `{"query":"tufe","limit":3}`. Verify
+   `backend: opensearch`, `ranking: lexical`, and a matching TÜFE release.
+   Also verify `search_tuik_datasets` returns `backend: opensearch`.
+
+The public profile uses lexical ranking. An unset URL or an unavailable
+cluster falls back to portal or literal search. Clear the URL and redeploy to
+disable the index. The `/readyz` endpoint checks the MCP process.
+
 ## Connect and verify
 
 - Claude → **Customize → Connectors → Add custom connector**. Enter the `/mcp`
@@ -81,8 +107,8 @@ inline response limit returns its summary with instructions for saving the image
 A heavy call may run for 90 seconds; every other request returns HTTP 504
 `request_timeout` after 30 seconds. On a 0.1-CPU, 512 MiB container, a report
 with PowerPoint, Word, PDF and XLSX took 42 seconds and used about 420 MiB.
-One `resources/read` artifact download runs at a time; HTTPS downloads count
-against the shared request limits. Request and regular response bodies are
+HTTPS downloads and `resources/read` share one artifact download slot. Both
+count against the shared request limits. Request and regular response bodies are
 capped at 64 KiB and 128 KiB, artifact downloads at 12 MiB, and outbound files
 at 8 MiB. Saved artifacts are capped at 128 MiB in
 total and 16 MiB per bundle. Set `TUIK_PUBLIC_ARTIFACT_DIR` to keep them in a

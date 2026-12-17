@@ -8,3 +8,6 @@ services:
     autoDeployTrigger: checksPass
     dockerfilePath: ./Dockerfile.public
     healthCheckPath: /readyz
+    envVars:
+      - key: TUIK_OPENSEARCH_URL
+        sync: false

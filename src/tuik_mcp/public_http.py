@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 import httpx
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, JSONRPCResponse, ToolAnnotations
+from pydantic import ValidationError
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
@@ -143,7 +144,25 @@ class PublicBoundary(MCPHTTPBoundary):
         self.budget = RequestBudget()
         self.heavy_day = Counter()
         self.save_day = Counter()
-        self.active: set[str] = set()
+        self.heavy_active = False
+        self.download_scope = None
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            if self.download_scope is scope:
+                self.download_scope = None
+
+    def reserve_download(self, request: Request) -> bool:
+        if self.download_scope is not None:
+            return False
+        # Retain the slot while the response still holds the file bytes.
+        self.download_scope = request.scope
+        return True
+
+    def busy(self):
+        return self.answer(503, "busy", {"Retry-After": "6"})
 
     def admit(self, now: datetime) -> bool:
         # One worker owns these counters, with no await between check and increment.
@@ -184,7 +203,9 @@ class PublicBoundary(MCPHTTPBoundary):
             return self.answer(400, "invalid_request")
         name = tool_name(message)
         if message.get("method") == "resources/read":
-            return await self.exclusive(request, body, "resource", MAX_RESOURCE_RESPONSE)
+            if not self.reserve_download(request):
+                return self.busy()
+            return await self.run_connected(request, body, MAX_RESOURCE_RESPONSE)
         if name not in HEAVY_TOOLS:
             return await self.run_connected(request, body, MAX_RESPONSE)
         if not self.heavy_day.available(now.date(), HEAVY_PER_DAY):
@@ -195,7 +216,7 @@ class PublicBoundary(MCPHTTPBoundary):
         )
         if save and not self.save_day.available(now.date(), SAVES_PER_DAY):
             return self.answer(429, "save_limit")
-        return await self.exclusive(request, body, "heavy", MAX_RESPONSE, save=save)
+        return await self.run_heavy(request, body, save=save)
 
     async def download(self, request: Request, artifact_id: str, name: str):
         if request.headers.getlist("host") != [self.authority]:
@@ -204,6 +225,8 @@ class PublicBoundary(MCPHTTPBoundary):
             return self.answer(405, "method_not_allowed", {"Allow": "GET"})
         if not self.admit(datetime.now(UTC)):
             return self.answer(429, "request_limit")
+        if not self.reserve_download(request):
+            return self.busy()
         try:
             content, mime_type = await finish_worker(self.store.read, artifact_id, name)
         except ArtifactError as exc:
@@ -222,19 +245,17 @@ class PublicBoundary(MCPHTTPBoundary):
             },
         )
 
-    async def exclusive(self, request, body, kind: str, limit: int, *, save: bool = False):
-        # One heavy tool call and one artifact download at a time bound memory and disk.
-        if kind in self.active:
-            return self.answer(503, "busy", {"Retry-After": "6"})
-        if kind == "heavy":
-            self.heavy_day.used += 1
-            self.save_day.used += int(save)
-            self.extend_deadline(request, HEAVY_DEADLINE)
-        self.active.add(kind)
+    async def run_heavy(self, request, body, *, save: bool):
+        if self.heavy_active:
+            return self.busy()
+        self.heavy_day.used += 1
+        self.save_day.used += int(save)
+        self.extend_deadline(request, HEAVY_DEADLINE)
+        self.heavy_active = True
         try:
-            return await self.run_connected(request, body, limit)
+            return await self.run_connected(request, body, MAX_RESPONSE)
         finally:
-            self.active.discard(kind)
+            self.heavy_active = False
 
 
 def create_public_app(
@@ -247,7 +268,6 @@ def create_public_app(
     authority = urlsplit(origin).netloc
     origins = [origin, "https://chatgpt.com", "https://claude.ai"]
     settings = Settings(
-        opensearch_url=None,
         semantic_search=False,
         max_response_bytes=8 * MIB,
         parse_cache_bytes=16 * MIB,
@@ -263,6 +283,11 @@ def create_public_app(
         artifact_max_jobs=1,
         artifact_retain_sources=False,
         **Settings.prefetch_env(),
+        **{
+            field: os.environ[f"TUIK_{field.upper()}"]
+            for field in ("opensearch_url", "opensearch_index", "opensearch_timeout_seconds")
+            if f"TUIK_{field.upper()}" in os.environ
+        },
     )
     configured = artifact_dir or os.environ.get("TUIK_PUBLIC_ARTIFACT_DIR")
     scratch = None if configured else tempfile.TemporaryDirectory(prefix="tuik-public-")
@@ -353,6 +378,11 @@ def main() -> None:
         port = int(os.environ.get("PORT", "8000"))
         if not 1 <= port <= 65535:
             raise ValueError("PORT must be between 1 and 65535.")
+    except ValidationError as exc:
+        fields = ", ".join(
+            f"TUIK_{error['loc'][0].upper()}" for error in exc.errors(include_input=False)
+        )
+        raise SystemExit(f"Invalid public MCP settings: {fields}.") from None
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
     logging.basicConfig(level=logging.INFO, format="%(message)s")

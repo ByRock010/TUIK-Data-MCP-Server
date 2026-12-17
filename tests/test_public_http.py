@@ -5,6 +5,7 @@ import base64
 import hashlib
 import importlib.util
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 import httpx
@@ -17,6 +18,8 @@ from tuik_mcp.config import Settings
 from tuik_mcp.http_transport import MAX_REQUEST, MAX_RESPONSE
 from tuik_mcp.models.chart import ChartResponse
 from tuik_mcp.public_http import PUBLIC_TOOLS, PublicBoundary, create_public_app
+from tuik_mcp.search.indexer import OpenSearchStore
+from tuik_mcp.services import catalog
 from tuik_mcp.services.catalog import CatalogService
 
 ORIGIN = "https://public.example.test"
@@ -124,6 +127,54 @@ def tool_call(name, arguments):
         "method": "tools/call",
         "params": {"name": name, "arguments": arguments},
     }
+
+
+async def test_public_uses_configured_opensearch_and_falls_back(monkeypatch):
+    monkeypatch.setenv("TUIK_OPENSEARCH_URL", "https://reader:p%40ss@search.example.test")
+    monkeypatch.setenv("TUIK_OPENSEARCH_INDEX", "public-tuik")
+    monkeypatch.setenv("TUIK_OPENSEARCH_TIMEOUT_SECONDS", "2")
+    monkeypatch.setenv("TUIK_SEMANTIC_SEARCH", "true")
+    cluster_responses = iter(
+        [
+            httpx.Response(200, json={"hits": {"total": {"value": 0}, "hits": []}}),
+            httpx.Response(503, text="private error details"),
+        ]
+    )
+
+    def cluster(request):
+        assert request.url.host == "search.example.test"
+        assert request.url.path == "/public-tuik/_search"
+        credentials = base64.b64encode(b"reader:p@ss").decode()
+        assert request.headers["authorization"] == f"Basic {credentials}"
+        assert request.extensions["timeout"]["read"] == 2
+        return next(cluster_responses)
+
+    def portal(request):
+        assert request.url.path == "/api/tr/dataflows"
+        assert "authorization" not in request.headers
+        return httpx.Response(200, content=(FIXTURES / "flows.json").read_bytes())
+
+    monkeypatch.setattr(
+        catalog, "OpenSearchStore", partial(OpenSearchStore, transport=httpx.MockTransport(cluster))
+    )
+    app = create_public_app(ORIGIN, upstream_transport=httpx.MockTransport(portal))
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=ORIGIN, headers=ACCEPT
+        ) as http,
+    ):
+        query = tool_call("search_tuik_datasets", {"query": "Altın Hariç"})
+        response = await http.post("/mcp", json=query)
+        result = response.json()["result"]["structuredContent"]
+        assert result["backend"] == "opensearch" and result["ranking"] == "lexical"
+
+        response = await http.post("/mcp", json=query)
+        result = response.json()["result"]["structuredContent"]
+        assert result["backend"] == "literal"
+        assert FLOW in {item["id"] for item in result["results"]}
+        assert any("HTTP 503" in warning for warning in result["warnings"])
+        assert "private error details" not in response.text
 
 
 async def test_public_can_page_through_a_snapshot_over_four_mib(tmp_path):
@@ -358,6 +409,44 @@ async def test_public_saves_get_https_download_links(tmp_path, monkeypatch):
         assert got.headers["cache-control"] == "private, no-store"
         listed = await http.get(f"/artifacts/{artifact_id}/manifest.json")
         assert listed.json()["artifact_id"] == artifact_id
+
+        pdf_path = f"/artifacts/{artifact_id}/report.pdf"
+        read_request = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "resources/read",
+            "params": {"uri": pdf.uri},
+        }
+        sending = asyncio.Event()
+        resume = asyncio.Event()
+
+        async def hold_body(scope, receive, send):
+            async def send_when_ready(message):
+                if message["type"] == "http.response.body":
+                    sending.set()
+                    await resume.wait()
+                await send(message)
+
+            await app(scope, receive, send_when_ready)
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=hold_body), base_url=ORIGIN
+        ) as held_http:
+            async with asyncio.TaskGroup() as tasks:
+                held = tasks.create_task(held_http.get(pdf_path))
+                try:
+                    await asyncio.wait_for(sending.wait(), timeout=5)
+                    for other in (
+                        await http.get(pdf_path),
+                        await http.post("/mcp", headers=ACCEPT, json=read_request),
+                    ):
+                        assert other.status_code == 503
+                        assert other.json() == {"error": "busy"}
+                finally:
+                    resume.set()
+            assert held.result().status_code == 200
+        read = await http.post("/mcp", headers=ACCEPT, json=read_request)
+        assert read.status_code == 200 and "result" in read.json()
 
         missing = "art_" + "0" * 32
         for path in (
