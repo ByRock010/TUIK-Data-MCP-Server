@@ -46,6 +46,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Tool error payloads (`status: error`) now set the MCP `isError` flag, so
+  clients that read only the flag no longer treat failed calls as successes.
+  Rejected report specs still return as non-errors.
+
 - Turkish reports read cleanly: evidence status shows as `geçerli`, sources
   carry TÜİK's own title and recipe notes appear in Turkish, times show to the
   minute in UTC, table IDs elide only the middle of the digest, and annual
