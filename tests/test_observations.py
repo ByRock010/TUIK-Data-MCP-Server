@@ -469,6 +469,9 @@ async def test_service_reads_the_complete_snapshot_with_lineage_and_paging():
         first = await catalog.observations(FLOW, limit=2)
         assert isinstance(first, ObservationResponse)
         assert first.status == "ok" and first.complete and first.schema_version == SCHEMA_VERSION
+        # Cite the data browser page; the export itself is file_url.
+        assert first.source_url.startswith("https://databrowser2.tuik.gov.tr/")
+        assert first.file_url.endswith("/file/csv")
         assert first.recipe.id == "trade-terms-gold-excluded" and first.recipe.version == 1
         assert first.counts.source_records == first.counts.selected == first.counts.valid == 3
         assert [o.locator.record for o in first.observations] == [2, 3]

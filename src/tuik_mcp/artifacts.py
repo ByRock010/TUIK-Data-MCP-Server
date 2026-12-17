@@ -104,13 +104,19 @@ class ArtifactManifest(BaseModel):
     files: list[ArtifactFile]
 
 
+class ArtifactLink(ArtifactFile):
+    # HTTPS download address on a server that publishes one; null elsewhere.
+    url: str | None = None
+
+
 class ArtifactSummary(BaseModel):
     """What a tool result shows: small, with the retrieval routes spelled out."""
 
     artifact_id: str
     expires_at: datetime
     manifest_uri: str
-    files: list[ArtifactFile]
+    manifest_url: str | None = None
+    files: list[ArtifactLink]
     retrieval: str
 
 
@@ -146,8 +152,15 @@ class ArtifactEntry(NamedTuple):
 
 class ArtifactStore:
     def __init__(
-        self, settings: Settings, *, root: Path | None = None, max_bundle_bytes: int | None = None
+        self,
+        settings: Settings,
+        *,
+        root: Path | None = None,
+        max_bundle_bytes: int | None = None,
+        link_base: str | None = None,
     ):
+        # Origin of an HTTPS route serving bundles at <link_base>/artifacts/<id>/<name>.
+        self.link_base = link_base.rstrip("/") if link_base else None
         self.root = Path(root or settings.artifact_dir or DEFAULT_DIR).expanduser()
         self.ttl = timedelta(seconds=settings.artifact_ttl_seconds)
         self.max_total = settings.artifact_max_total_bytes
@@ -449,17 +462,33 @@ class ArtifactStore:
             raise ArtifactError("corrupted", f"{name} does not match its manifest hash")
         return content, entry.mime_type
 
+    def url(self, artifact_id: str, name: str) -> str | None:
+        return f"{self.link_base}/artifacts/{artifact_id}/{name}" if self.link_base else None
+
     def summary(self, manifest: ArtifactManifest) -> ArtifactSummary:
-        return ArtifactSummary(
-            artifact_id=manifest.artifact_id,
-            expires_at=manifest.expires_at,
-            manifest_uri=uri(manifest.artifact_id, MANIFEST),
-            files=manifest.files,
-            retrieval=(
+        artifact_id = manifest.artifact_id
+        if self.link_base:
+            retrieval = (
+                "Download each file from its url (HTTPS, no sign-in) before expires_at, or "
+                "read its URI with MCP resources/read. Anyone holding a url can download "
+                "that file until it expires."
+            )
+        else:
+            retrieval = (
                 "Read each file URI with MCP resources/read. On the computer running this "
-                f"server you can also run: tuik-mcp-artifacts export {manifest.artifact_id} "
+                f"server you can also run: tuik-mcp-artifacts export {artifact_id} "
                 "--to <directory>."
-            ),
+            )
+        return ArtifactSummary(
+            artifact_id=artifact_id,
+            expires_at=manifest.expires_at,
+            manifest_uri=uri(artifact_id, MANIFEST),
+            manifest_url=self.url(artifact_id, MANIFEST),
+            files=[
+                ArtifactLink(**item.model_dump(), url=self.url(artifact_id, item.name))
+                for item in manifest.files
+            ],
+            retrieval=retrieval,
         )
 
     def export(self, artifact_id: str, destination: Path) -> list[Path]:

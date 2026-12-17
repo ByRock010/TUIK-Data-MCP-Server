@@ -2,7 +2,9 @@
 
 import asyncio
 import base64
+import hashlib
 import importlib.util
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -10,6 +12,8 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from tuik_mcp import http_transport, public_http, server
+from tuik_mcp.artifacts import ArtifactError, ArtifactInput, ArtifactStore, PendingFile
+from tuik_mcp.config import Settings
 from tuik_mcp.http_transport import MAX_REQUEST, MAX_RESPONSE
 from tuik_mcp.models.chart import ChartResponse
 from tuik_mcp.public_http import PUBLIC_TOOLS, PublicBoundary, create_public_app
@@ -303,3 +307,116 @@ async def test_heavy_calls_still_stop_at_their_deadline(tmp_path, monkeypatch):
         # The timed-out call released its heavy slot.
         other = await http.post("/mcp", json=tool_call("inspect_tuik_data", {"resource_id": FLOW}))
         assert other.status_code != 503
+
+
+async def test_public_saves_get_https_download_links(tmp_path, monkeypatch):
+    root = tmp_path / "art"
+    app = create_public_app(ORIGIN, artifact_dir=root)
+    source = b"Zaman;Gozlem\n2026-01;1,5\n"
+    writer = ArtifactStore(Settings(), root=root, link_base=ORIGIN)
+    manifest = await writer.create(
+        kind="chart",
+        title="t",
+        citation="TÜİK",
+        inputs=[
+            ArtifactInput(
+                resource_id=FLOW,
+                source_url="https://databrowser2.tuik.gov.tr/#/tr/tuik/TR,DF_X,1.0",
+                file_url="https://veriportali.tuik.gov.tr/api/tr/dataflows/DF_X/file/csv",
+                format="csv",
+                retrieved_at=datetime.now(UTC),
+                sha256=hashlib.sha256(source).hexdigest(),
+                size=len(source),
+            )
+        ],
+        files=[
+            PendingFile(
+                name="report.pdf",
+                role="output",
+                mime_type="application/pdf",
+                content=b"%PDF-1.7 test",
+            )
+        ],
+    )
+    summary = writer.summary(manifest)
+    (pdf,) = summary.files
+    artifact_id = manifest.artifact_id
+    assert pdf.url == f"{ORIGIN}/artifacts/{artifact_id}/report.pdf"
+    assert summary.manifest_url == f"{ORIGIN}/artifacts/{artifact_id}/manifest.json"
+    assert "url" in summary.retrieval and "tuik-mcp-artifacts" not in summary.retrieval
+    assert ArtifactStore(Settings(), root=root).summary(manifest).files[0].url is None
+
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=ORIGIN) as http,
+    ):
+        got = await http.get(f"/artifacts/{artifact_id}/report.pdf")
+        assert got.status_code == 200 and got.content == b"%PDF-1.7 test"
+        assert got.headers["content-type"] == "application/pdf"
+        assert got.headers["content-disposition"] == 'attachment; filename="report.pdf"'
+        assert got.headers["x-content-type-options"] == "nosniff"
+        assert got.headers["cache-control"] == "private, no-store"
+        listed = await http.get(f"/artifacts/{artifact_id}/manifest.json")
+        assert listed.json()["artifact_id"] == artifact_id
+
+        pdf_path = f"/artifacts/{artifact_id}/report.pdf"
+        read_request = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "resources/read",
+            "params": {"uri": pdf.uri},
+        }
+        sending = asyncio.Event()
+        resume = asyncio.Event()
+
+        async def hold_body(scope, receive, send):
+            async def send_when_ready(message):
+                if message["type"] == "http.response.body":
+                    sending.set()
+                    await resume.wait()
+                await send(message)
+
+            await app(scope, receive, send_when_ready)
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=hold_body), base_url=ORIGIN
+        ) as held_http:
+            async with asyncio.TaskGroup() as tasks:
+                held = tasks.create_task(held_http.get(pdf_path))
+                try:
+                    await asyncio.wait_for(sending.wait(), timeout=5)
+                    for other in (
+                        await http.get(pdf_path),
+                        await http.post("/mcp", headers=ACCEPT, json=read_request),
+                    ):
+                        assert other.status_code == 503
+                        assert other.json() == {"error": "busy"}
+                finally:
+                    resume.set()
+            assert held.result().status_code == 200
+        read = await http.post("/mcp", headers=ACCEPT, json=read_request)
+        assert read.status_code == 200 and "result" in read.json()
+
+        missing = "art_" + "0" * 32
+        for path in (
+            f"/artifacts/{missing}/report.pdf",
+            f"/artifacts/{artifact_id}/other.pdf",
+            f"/artifacts/{artifact_id}/..%2Fx",
+        ):
+            assert (await http.get(path)).status_code == 404, path
+        assert (await http.get("/artifacts/art_x/report.pdf")).status_code == 404
+        posted = await http.post(f"/artifacts/{artifact_id}/report.pdf")
+        assert posted.status_code == 405
+        wrong_host = await http.get(
+            f"/artifacts/{artifact_id}/report.pdf", headers={"host": "bad.invalid"}
+        )
+        assert wrong_host.status_code == 403
+
+        monkeypatch.setattr(
+            ArtifactStore,
+            "manifest",
+            lambda self, _id: (_ for _ in ()).throw(ArtifactError("expired", "x")),
+        )
+        assert (await http.get(f"/artifacts/{artifact_id}/report.pdf")).status_code == 410
+        monkeypatch.setattr(PublicBoundary, "admit", lambda self, now: False)
+        assert (await http.get(f"/artifacts/{artifact_id}/report.pdf")).status_code == 429

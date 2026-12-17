@@ -316,7 +316,10 @@ class EvidenceSource(BaseModel):
     recipe_id: str
     recipe_version: int
     snapshot_id: str
+    # The official page a reader can open (bulletin or data browser).
     source_url: str
+    # The exact file the snapshot was read from; the portal may refuse it outside a browser.
+    file_url: str | None = None
     source_scope: Literal["whole_export", "reviewed_cells"]
     # Release date of the source as the portal states it; null means unknown and is
     # never replaced by the retrieval time.

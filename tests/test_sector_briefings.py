@@ -100,6 +100,12 @@ async def test_report_xlsx_reads_the_same_report_with_editable_values(tmp_path):
     assert sheet["H2"].value == 0.08 and sheet["I2"].value == canonical.evidence[0].value
     assert sheet["H3"].value == -0.6 and "pp" in sheet["H3"].number_format
     assert sources["C2"].value == canonical.evidence[0].source.snapshot_id
+    # Readers get the data browser page; the export the portal blocks outside a browser
+    # stays in file_url.
+    source = canonical.evidence[0].source
+    assert source.source_url.startswith("https://databrowser2.tuik.gov.tr/#/tr/tuik/TR,")
+    assert source.file_url.endswith("/file/csv")
+    assert sources["B2"].value == source.source_url
 
     # Dated by its sources, not by the render: the same report.json gives the same bytes.
     stamp = canonical.timeline.retrieved_to.replace(tzinfo=None, microsecond=0)
@@ -287,3 +293,18 @@ async def test_turkish_local_policy_report_reads_cleanly(tmp_path, replay_module
     assert any(line.startswith("İl kodları, ") or "İl kodları" in line for line in text)
     # report.json keeps machine values; readers see labels.
     assert {row["status"] for row in sections["table"]["table"]["rows"]} == {"valid"}
+
+
+def test_sector_labels_name_what_each_value_is():
+    # Field review: the gap row shared the level's label and the population is male only.
+    for language, gap, title in (
+        ("tr", "İşsizlik oranının yıllık farkı", "Ankara ili erkek nüfusu ve yaş bağımlılığı"),
+        (
+            "en",
+            "Year-on-year change in the unemployment rate",
+            "Ankara province male population and age dependency",
+        ),
+    ):
+        finance = {e.key: e.label for e in sector_spec("finance", language, "publication").evidence}
+        assert finance["rate_gap"] == gap != finance["unemployment"]
+        assert sector_spec("local_policy", language, "publication").title == title

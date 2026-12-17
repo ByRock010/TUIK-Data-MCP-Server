@@ -359,7 +359,8 @@ class ObservationService:
             notes.append(resource.notes)
         workbook = isinstance(recipe, WorkbookRecipe)
         response = ObservationResponse(
-            source_url=resource.source_url if workbook else file.link.source_url,
+            source_url=resource.source_url,
+            file_url=file.link.source_url,
             retrieved_at=file.retrieved_at,
             resource_id=resource_id,
             status="ok",

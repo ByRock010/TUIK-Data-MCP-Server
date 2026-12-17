@@ -123,7 +123,10 @@ async def test_turkish_brief_uses_real_structure_and_agrees_with_the_report(tmp_
     # The only external targets are links to the official source pages.
     urls = external(document)
     assert urls and set(urls) == {item.source.source_url for item in report.evidence}
-    assert all(url.startswith("https://veriportali.tuik.gov.tr/") for url in urls)
+    assert all(
+        url.startswith(("https://veriportali.tuik.gov.tr/", "https://databrowser2.tuik.gov.tr/"))
+        for url in urls
+    )
 
 
 async def test_english_brief_and_a_deterministic_document(tmp_path):
