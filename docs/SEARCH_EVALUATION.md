@@ -6,6 +6,38 @@ Updated 2026-11-05 with the full-metadata comparison under the owner's adopted
 one AI assessment followed by a source-checked sequential review. The original
 independent human study remains available as an optional validation path.
 
+## All-words coverage and newest-first ties (2026-12-17)
+
+The public preview answers lexically (its index has no vectors). There,
+`işsizlik oranı` ranked "Emisyon Değişim Oranı" and other short titles holding
+only `oranı` above the labour bulletins, and tied releases came oldest first.
+Multi-word queries now add a clause that documents matching every distinct word
+(exactly or within the typo clause's distance), or the whole query through a
+multi-word synonym, satisfy. Lexical results sort by score, then newest
+`publication_date`, then ID. Hybrid requests keep their fused order.
+
+The 48 suite queries ran lexically, unfiltered and ungrouped, against a local
+OpenSearch 3.3.2 index of the frozen 2026-11-05 corpus. Rankings were scored
+with the #78 reviewed grades. Under the rubric a release is as relevant as its
+series, so an ungraded release inherits its series' best grade. This is a
+replay against existing grades, not a new reviewed pool.
+
+| Lexical system | nDCG@10 | Unjudged slots |
+| --- | ---: | ---: |
+| Before | 0.6823 | 1 |
+| Coverage boost 0.5 | 0.7534 | 2 |
+| Coverage boost 1.0 (adopted) | **0.7690** | 4 |
+| Coverage boost 2.0 | 0.7736 | 12 |
+
+The largest gains are `issizlik orani` (+0.73), `yıllık tüketici fiyat
+değişimi` (+0.55), `genc issizlik` (+0.55) and `İşsizlik Oranı` (+0.51). The
+largest losses are `iş bulamayanlar` (−0.11), `Antalya turizm` (−0.08) and
+`Ankara ihracat` (−0.06). The boost is additive, so on a very small index a
+one-word title match can still outrank a document matching every word.
+The archived #21/#79 runs keep their original request form; the replay
+compares routing against that form (`archived_request` in
+`scripts/evaluate_search.py`).
+
 ## Hybrid semantic search (#21)
 
 The [2026-11-05 hybrid report](verification/issue-21-hybrid-search-2026-11-05.md)
