@@ -70,6 +70,9 @@ mcp = TuikMCP(
     instructions=(
         "Search official TÜİK resources, then use returned IDs for metadata/data. "
         "Use search_tuik_datasets to find datasets with public CSV exports. "
+        "For CPI, labour force and other series over a period, call "
+        "get_tuik_observations without arguments to list reviewed recipes, then "
+        "read one with period_from/period_to; it filters periods on the server. "
         "Call inspect_tuik_data to learn exact columns and observed values before "
         "filtering rows with get_tuik_data. "
         "Use chart_tuik_data to show a trend or comparison as an image instead of "
