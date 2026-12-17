@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 import httpx
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, JSONRPCResponse, ToolAnnotations
+from pydantic import ValidationError
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
@@ -267,7 +268,6 @@ def create_public_app(
     authority = urlsplit(origin).netloc
     origins = [origin, "https://chatgpt.com", "https://claude.ai"]
     settings = Settings(
-        opensearch_url=None,
         semantic_search=False,
         max_response_bytes=8 * MIB,
         parse_cache_bytes=16 * MIB,
@@ -283,6 +283,11 @@ def create_public_app(
         artifact_max_jobs=1,
         artifact_retain_sources=False,
         **Settings.prefetch_env(),
+        **{
+            field: os.environ[f"TUIK_{field.upper()}"]
+            for field in ("opensearch_url", "opensearch_index", "opensearch_timeout_seconds")
+            if f"TUIK_{field.upper()}" in os.environ
+        },
     )
     configured = artifact_dir or os.environ.get("TUIK_PUBLIC_ARTIFACT_DIR")
     scratch = None if configured else tempfile.TemporaryDirectory(prefix="tuik-public-")
@@ -370,6 +375,11 @@ def main() -> None:
         port = int(os.environ.get("PORT", "8000"))
         if not 1 <= port <= 65535:
             raise ValueError("PORT must be between 1 and 65535.")
+    except ValidationError as exc:
+        fields = ", ".join(
+            f"TUIK_{error['loc'][0].upper()}" for error in exc.errors(include_input=False)
+        )
+        raise SystemExit(f"Invalid public MCP settings: {fields}.") from None
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
     logging.basicConfig(level=logging.INFO, format="%(message)s")
