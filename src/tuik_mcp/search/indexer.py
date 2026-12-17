@@ -36,7 +36,7 @@ class OpenSearchStore:
     """The REST operations the indexer needs; IDs travel in bodies, never in paths."""
 
     def __init__(self, url: str, *, transport=None, timeout: float = 60):
-        # A local development cluster: proxy environment variables do not apply.
+        # Connect directly to the configured cluster, including on private networks.
         self._client = httpx.AsyncClient(
             base_url=url.rstrip("/") + "/", timeout=timeout, trust_env=False, transport=transport
         )
@@ -44,15 +44,18 @@ class OpenSearchStore:
     async def close(self) -> None:
         await self._client.aclose()
 
-    async def _request(self, method: str, path: str, *, ok=(200,), **kwargs) -> httpx.Response:
+    async def _request(
+        self, method: str, path: str, *, ok=(200,), show_error_body=True, **kwargs
+    ) -> httpx.Response:
         try:
             response = await self._client.request(method, path, **kwargs)
         except httpx.HTTPError as exc:
-            raise IndexerError(f"OpenSearch {method} {path} failed: {exc}") from exc
+            detail = str(exc) if show_error_body else type(exc).__name__
+            raise IndexerError(f"OpenSearch {method} {path} failed: {detail}") from exc
         if response.status_code not in ok:
+            detail = f": {response.text[:500]}" if show_error_body else ""
             raise IndexerError(
-                f"OpenSearch {method} {path} returned HTTP {response.status_code}: "
-                + response.text[:500]
+                f"OpenSearch {method} {path} returned HTTP {response.status_code}{detail}"
             )
         return response
 
@@ -115,7 +118,11 @@ class OpenSearchStore:
     async def query(self, index: str, body: dict) -> dict:
         # Shard failures become an error response instead of partial results.
         params = {"allow_partial_search_results": "false"}
-        return (await self._request("POST", f"{index}/_search", json=body, params=params)).json()
+        # Search errors can reach anonymous MCP clients as fallback warnings.
+        response = await self._request(
+            "POST", f"{index}/_search", json=body, params=params, show_error_body=False
+        )
+        return response.json()
 
     async def ids(self, index: str) -> set[str]:
         found, after = set(), None
