@@ -49,6 +49,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Server instructions point questions about a series over a period (CPI, labour
+  force) to `get_tuik_observations`: list the reviewed recipes, then read one
+  with `period_from`/`period_to`.
+
 - Indexed search no longer ranks short titles that share one common word above
   documents about the whole query: `işsizlik oranı` listed "Emisyon Değişim
   Oranı" first. Multi-word queries add a clause that only documents matching
