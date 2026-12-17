@@ -59,7 +59,9 @@ async def test_public_sdk_serves_every_tool_and_shared_artifacts(tmp_path):
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
         assert set(tools) == {tool.__name__ for tool in PUBLIC_TOOLS}
         assert len(tools) == 15
-        assert set(tools) == set(server.mcp._tool_manager._tools)
+        # Only the key-based SDMX tool stays local: a shared server must not lend
+        # one user's TÜİK API key to every caller.
+        assert set(tools) == set(server.mcp._tool_manager._tools) - {"query_tuik_sdmx"}
         writers = {name for name, tool in tools.items() if not tool.annotations.readOnlyHint}
         assert writers == {
             "build_tuik_report",

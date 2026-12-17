@@ -24,6 +24,7 @@ async def test_stdio_discovery_and_input_validation():
                 "refresh_tuik_report",
                 "export_tuik_workbook",
                 "query_tuik_dimensions",
+                "query_tuik_sdmx",
                 "list_tuik_themes",
                 "read_tuik_document",
                 "search_tuik_classifications",
