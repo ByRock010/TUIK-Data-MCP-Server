@@ -27,6 +27,7 @@ from tuik_mcp.search.backend import (
     HYBRID_DEPTH,
     HYBRID_RANK_CONSTANT,
     HYBRID_WEIGHTS,
+    LEXICAL_MATCHES_AGG,
     OpenSearchBackend,
     SearchFilters,
     build_hybrid_query,
@@ -800,24 +801,41 @@ def variant_definition(variant, embedding_model=None):
     return definition
 
 
+# The archived 2026-11 runs ranked by score, then ID, with the exact and typo clauses
+# only: the all-words coverage clause and the newest-first tie-break came later.
+ARCHIVED_SORT = [{"_score": "desc"}, {"id": "asc"}]
+ARCHIVED_CLAUSES = 2
+
+
+def archived_request(body):
+    """A production request in the form the archived evaluation systems sent."""
+    body = deepcopy(body)
+    lexical = body["query"]["hybrid"]["queries"][0] if "hybrid" in body["query"] else body["query"]
+    lexical["bool"]["should"] = lexical["bool"]["should"][:ARCHIVED_CLAUSES]
+    if LEXICAL_MATCHES_AGG in body.get("aggs", {}):
+        body["aggs"][LEXICAL_MATCHES_AGG] = {"filter": lexical}
+    if "sort" in body:
+        body["sort"] = deepcopy(ARCHIVED_SORT)
+    return body
+
+
 def variant_query(variant, text, vector=None):
     if variant in HYBRID_VARIANTS:
         if vector is None:
             raise ValueError("Hybrid variants require a query vector")
-        # The production request; hybrid queries cannot add an ID tie-breaker sort.
-        return build_hybrid_query(
-            text, SearchFilters(), 10, 0, vector, weights=HYBRID_VARIANTS[variant]
+        # The archived request; hybrid queries cannot add an ID tie-breaker sort.
+        weights = HYBRID_VARIANTS[variant]
+        return archived_request(
+            build_hybrid_query(text, SearchFilters(), 10, 0, vector, weights=weights)
         )
     if variant not in INDEX_VARIANTS:
         raise ValueError(f"Unknown evaluation variant: {variant}")
-    body = deepcopy(build_query(text, SearchFilters(), 10))
+    body = archived_request(build_query(text, SearchFilters(), 10))
     if variant == "builtin_turkish":
         exact, fuzzy = body["query"]["bool"]["should"]
         exact["multi_match"]["fields"].remove("title.ascii")
         fuzzy["multi_match"]["fields"] = ["title", "description", "body"]
         body["highlight"]["fields"].pop("title.ascii")
-    # Match the production ordering, with an explicit final key for tied scores.
-    body["sort"] = [{"_score": "desc"}, {"id": "asc"}]
     return body
 
 
@@ -904,7 +922,10 @@ async def route_abbreviations(suite, lexical_run, hybrid_run):
         qid, text = query["id"], query["text"]
         body, warnings = await planner.plan(text, SearchFilters(), 10, 0)
         name = "hybrid_rrf_equal" if "hybrid" in body["query"] else "multi_field_synonyms"
-        if rank_fields(body) != rank_fields(variant_query(name, text, [0.0])):
+        # Routing is replayed against the archived request form; the later coverage
+        # clause and tie-break are not part of these archived rankings.
+        archived = archived_request(body)
+        if rank_fields(archived) != rank_fields(variant_query(name, text, [0.0])):
             raise ValueError(f"Production routing changed the archived ranking request for {qid}")
         if name == "hybrid_rrf_equal" and not lexical["results"][qid]:
             raise ValueError(f"Cannot replay the lexical-evidence guard for {qid}")

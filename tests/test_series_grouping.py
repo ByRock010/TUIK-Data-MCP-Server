@@ -15,6 +15,7 @@ from tuik_mcp.search.backend import (
     GROUP_WINDOW,
     HYBRID_DEPTH,
     LEXICAL_MATCHES_AGG,
+    LEXICAL_SORT,
     MAX_GROUPED,
     SERIES_AGG,
     LiteralBackend,
@@ -256,7 +257,7 @@ async def test_grouped_abbreviation_keeps_the_stable_lexical_order():
     finally:
         await store.close()
     assert hits.ranking == "lexical"
-    assert requests[0]["sort"] == [{"_score": "desc"}, {"id": "asc"}]
+    assert requests[0]["sort"] == LEXICAL_SORT
     assert requests[0]["size"] == GROUP_WINDOW
     assert any("abbreviation" in warning for warning in hits.warnings)
 

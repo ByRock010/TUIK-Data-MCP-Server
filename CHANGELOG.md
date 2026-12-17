@@ -46,6 +46,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Indexed search no longer ranks short titles that share one common word above
+  documents about the whole query: `işsizlik oranı` listed "Emisyon Değişim
+  Oranı" first. Multi-word queries add a clause that only documents matching
+  every word (or a multi-word synonym's expansion) satisfy. Equal lexical scores
+  now list the newest release first instead of the oldest ID. On the frozen
+  2026-11-05 corpus, lexical nDCG@10 rose from 0.6823 to 0.7690 (method in
+  [search evaluation](docs/SEARCH_EVALUATION.md#all-words-coverage-and-newest-first-ties-2026-12-17)).
+
 - Public saves now return an HTTPS `url` for every file and the manifest, served at
   `/artifacts/<artifact_id>/<name>` until the six-hour expiry, as the server
   instructions promised. Before, only `tuik-artifact://` URIs came back, so clients
