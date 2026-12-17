@@ -98,6 +98,7 @@ def reply(payload: dict[str, Any], image: bytes | None = None) -> CallToolResult
     """Compact JSON text (after an optional PNG) plus the same structured content.
 
     A saved artifact adds one resource link per file; its bytes never enter the text.
+    An error payload sets isError, so clients that only read the MCP flag still see it.
     """
     content: list[ImageContent | TextContent | ResourceLink] = []
     if image is not None:
@@ -116,7 +117,9 @@ def reply(payload: dict[str, Any], image: bytes | None = None) -> CallToolResult
                 size=item["size"],
             )
         )
-    return CallToolResult(content=content, structuredContent=payload)
+    return CallToolResult(
+        content=content, structuredContent=payload, isError=payload.get("status") == "error"
+    )
 
 
 def service(ctx: Context) -> CatalogService:

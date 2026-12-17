@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from tuik_mcp.clients.base import SourceError
 from tuik_mcp.models.common import SearchInput
-from tuik_mcp.server import respond
+from tuik_mcp.server import reply, respond
 from tuik_mcp.utils.normalization import official_url, plain_text, turkish_casefold, validate_id
 
 
@@ -141,3 +141,12 @@ async def test_invalid_input_and_expired_handle(catalog):
     for limit in [0, 1001, True]:
         with pytest.raises(ValueError):
             await service.data("press:57987", limit=limit)
+
+
+async def test_source_error_sets_mcp_error_flag():
+    async def failing():
+        raise SourceError("malformed_response", "TÜİK JSON has an unexpected schema", "u")
+
+    error = reply(await respond(failing()))
+    assert error.isError and error.structuredContent["code"] == "malformed_response"
+    assert not reply({"status": "ok", "source_url": "u"}).isError

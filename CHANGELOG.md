@@ -46,6 +46,23 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Public saves now return an HTTPS `url` for every file and the manifest, served at
+  `/artifacts/<artifact_id>/<name>` until the six-hour expiry, as the server
+  instructions promised. Before, only `tuik-artifact://` URIs came back, so clients
+  without `resources/read` could not get the files.
+
+- Reports, observations and calculations cite the official data browser or
+  bulletin page as `source_url`. The portal answers the CSV export with
+  "Erişim engellendi" outside a browser, so that address moves to `file_url`.
+
+- Sector briefing labels say what each value is: the unemployment gap row is
+  "İşsizlik oranının yıllık farkı" instead of repeating the rate's label, and the
+  Ankara pack's title names the male population.
+
+- Tool error payloads (`status: error`) now set the MCP `isError` flag, so
+  clients that read only the flag no longer treat failed calls as successes.
+  Rejected report specs still return as non-errors.
+
 - Turkish reports read cleanly: evidence status shows as `geçerli`, sources
   carry TÜİK's own title and recipe notes appear in Turkish, times show to the
   minute in UTC, table IDs elide only the middle of the digest, and annual

@@ -62,7 +62,8 @@ async def test_indexed_search_stdio_schema_results_and_fresh_session_ids():
             {"series": "press:57987"},
         ]:
             invalid = await client.call_tool("search_tuik", {"query": "işsizlik", **arguments})
-            assert invalid.structuredContent["code"] == "invalid_input"
+            # Server-side errors carry the MCP flag too, not only status in the payload.
+            assert invalid.isError and invalid.structuredContent["code"] == "invalid_input"
         found = await client.call_tool(
             "search_tuik", {"query": "issizlik", "limit": 3, "group_series": True}
         )

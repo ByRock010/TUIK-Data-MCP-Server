@@ -2,8 +2,11 @@
 
 The `tuik-mcp-public` entry point serves Streamable HTTP at `/mcp`. It exposes
 the same fifteen tools as the local server, plus the `tuik-artifact://` resource
-for saved calculations, charts, workbooks and reports. Each data result includes
-its source URL. The preview serves data without asking users to sign in.
+for saved calculations, charts, workbooks and reports. Each saved file also has
+an HTTPS `url` at `/artifacts/<artifact_id>/<name>` that any browser or client can
+download. Each data result includes its source URL: the official bulletin or data
+browser page, with the exact export in `file_url`. The preview serves data without
+asking users to sign in.
 
 Saved artifacts are shared by everyone who can reach the server. Their IDs are
 unguessable, but anyone holding a link can read the file until it expires six
@@ -43,7 +46,7 @@ in [#103](https://github.com/ByRock010/TUIK-Data-MCP-Server/issues/103).
 For a [sector briefing](SECTOR_BRIEFINGS.md), select `sector_briefing` in the
 client's prompt menu or request it through MCP `prompts/get`. Use the returned
 arguments with `build_tuik_report`, then read `report.xlsx`, `report.pptx` and
-`report.pdf` from its manifest via `resources/read`. If a live source changed,
+`report.pdf` from each file's `url`, or through `resources/read`. If a live source changed,
 use the retained replay described in the sector briefing guide.
 
 ## Published transport verification
@@ -78,7 +81,8 @@ inline response limit returns its summary with instructions for saving the image
 A heavy call may run for 90 seconds; every other request returns HTTP 504
 `request_timeout` after 30 seconds. On a 0.1-CPU, 512 MiB container, a report
 with PowerPoint, Word, PDF and XLSX took 42 seconds and used about 420 MiB.
-One artifact download runs at a time. Request and regular response bodies are
+HTTPS downloads and `resources/read` share one artifact download slot. Both
+count against the shared request limits. Request and regular response bodies are
 capped at 64 KiB and 128 KiB, artifact downloads at 12 MiB, and outbound files
 at 8 MiB. Saved artifacts are capped at 128 MiB in
 total and 16 MiB per bundle. Set `TUIK_PUBLIC_ARTIFACT_DIR` to keep them in a

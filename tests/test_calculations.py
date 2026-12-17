@@ -73,6 +73,8 @@ async def test_year_ago_and_previous_period_follow_the_calendar_not_row_order():
         period_to="2026-03",
     )
     assert year_ago["schema_version"] == SCHEMA_VERSION and year_ago["status"] == "ok"
+    assert year_ago["source_url"].startswith("https://databrowser2.tuik.gov.tr/")
+    assert year_ago["file_url"].endswith("/file/csv")
     assert results(year_ago) == [
         ("2026-01", "valid", "-0.6", None),
         ("2026-02", "missing", None, "no source record for 2026-02"),
@@ -568,12 +570,14 @@ async def test_an_oversized_saved_calculation_still_returns_its_bundle_link(tmp_
     assert recompute(bundle) == bundle["series"]
 
 
-async def test_the_smallest_supported_budget_still_bounds_a_saved_calculation(tmp_path):
+@pytest.mark.parametrize("link_base", [None, "https://public.example.test"])
+async def test_the_smallest_supported_budget_still_bounds_a_saved_calculation(tmp_path, link_base):
     sources = [{"Enerji Kaynak (T)": f"Kaynak {n:02}", "Gözlem Değeri": "88"} for n in range(20)]
     limit = 1024  # The minimum query_max_output_bytes.
     http, catalog = labour_catalog(
         energy(*sources), artifact_dir=str(tmp_path), query_max_output_bytes=limit
     )
+    catalog.artifacts.link_base = link_base
     try:
         payload = await respond(
             catalog.calculate(
@@ -596,9 +600,16 @@ async def test_the_smallest_supported_budget_still_bounds_a_saved_calculation(tm
     assert payload["counts"]["series"] == 20 and payload["counts"]["results"] == 540
     assert payload["coverage_complete"] is False and payload["issue_count"] >= 1
     assert link.name == "calculation.json"
-    assert str(link.uri) == payload["artifact"]["files"][0]["uri"]
+    file = payload["artifact"]["files"][0]
+    assert str(link.uri) == file["uri"]
+    if link_base:
+        artifact_id = payload["artifact"]["artifact_id"]
+        assert file["url"] == f"{link_base}/artifacts/{artifact_id}/calculation.json"
+    else:
+        assert file["url"] is None
     bundle = json.loads(content)
     assert len(bundle["series"]) == 20 and recompute(bundle) == bundle["series"]
+    assert bundle["file_url"].endswith("/file/csv")
 
 
 async def test_a_budget_too_small_for_a_receipt_saves_nothing(tmp_path, monkeypatch):
