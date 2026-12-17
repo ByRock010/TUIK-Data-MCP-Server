@@ -555,7 +555,7 @@ class CalculationService:
             issues.append(f"{prepared.undated} selected records have no valid period.")
         workbook = isinstance(recipe, WorkbookRecipe)
         response = CalculationResponse(
-            source_url=resource.source_url if workbook else file.link.source_url,
+            source_url=resource.source_url,
             retrieved_at=file.retrieved_at,
             message=(
                 "Derived values, not published by TÜİK. Every result lists its formula, "

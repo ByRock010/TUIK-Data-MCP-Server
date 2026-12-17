@@ -209,6 +209,8 @@ class ObservationResponse(Provenance):
     message: str
     recipe: RecipeRef | None = None
     snapshot_id: str | None = None
+    # The exact file the snapshot was read from; source_url is the page a reader can open.
+    file_url: str | None = None
     publication_date: str | None = None
     source_updated_at: str | None = None
     source_scope: Literal["whole_export", "reviewed_cells"] | None = None

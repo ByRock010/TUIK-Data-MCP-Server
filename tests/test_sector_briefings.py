@@ -100,6 +100,12 @@ async def test_report_xlsx_reads_the_same_report_with_editable_values(tmp_path):
     assert sheet["H2"].value == 0.08 and sheet["I2"].value == canonical.evidence[0].value
     assert sheet["H3"].value == -0.6 and "pp" in sheet["H3"].number_format
     assert sources["C2"].value == canonical.evidence[0].source.snapshot_id
+    # Readers get the data browser page; the export the portal blocks outside a browser
+    # stays in file_url.
+    source = canonical.evidence[0].source
+    assert source.source_url.startswith("https://databrowser2.tuik.gov.tr/#/tr/tuik/TR,")
+    assert source.file_url.endswith("/file/csv")
+    assert sources["B2"].value == source.source_url
 
     # Dated by its sources, not by the render: the same report.json gives the same bytes.
     stamp = canonical.timeline.retrieved_to.replace(tzinfo=None, microsecond=0)
