@@ -81,8 +81,8 @@ inline response limit returns its summary with instructions for saving the image
 A heavy call may run for 90 seconds; every other request returns HTTP 504
 `request_timeout` after 30 seconds. On a 0.1-CPU, 512 MiB container, a report
 with PowerPoint, Word, PDF and XLSX took 42 seconds and used about 420 MiB.
-One `resources/read` artifact download runs at a time; HTTPS downloads count
-against the shared request limits. Request and regular response bodies are
+HTTPS downloads and `resources/read` share one artifact download slot. Both
+count against the shared request limits. Request and regular response bodies are
 capped at 64 KiB and 128 KiB, artifact downloads at 12 MiB, and outbound files
 at 8 MiB. Saved artifacts are capped at 128 MiB in
 total and 16 MiB per bundle. Set `TUIK_PUBLIC_ARTIFACT_DIR` to keep them in a

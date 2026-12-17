@@ -4,8 +4,9 @@ import csv
 import io
 import json
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
-from tuik_mcp.artifacts import ArtifactInput, PendingFile
+from tuik_mcp.artifacts import ArtifactInput, PendingFile, uri
 from tuik_mcp.calculations import FORMULAS, calculation_id, compute, formula, text
 from tuik_mcp.clients.base import SourceError
 from tuik_mcp.config import PORTAL
@@ -404,20 +405,16 @@ def compact(response: CalculationResponse) -> CalculationResponse:
     )
 
 
-RECEIPT_MESSAGE = (
-    "Derived, not published by TÜİK. Read calculation.json for all inputs, results, "
-    "issues and gaps."
-)
+RECEIPT_MESSAGE = "Derived. See calculation.json for details."
 # The largest values a saved bundle's link can take, to size a receipt before saving.
 PLACEHOLDER_ID = "art_" + "f" * 32
-PLACEHOLDER_SIZE = 10**15
 
 
 def receipt(
     response: CalculationResponse,
-    artifact_id: str = PLACEHOLDER_ID,
-    expires_at=None,
-    file: ReceiptFile | None = None,
+    artifact_id: str,
+    expires_at,
+    file: ReceiptFile,
 ) -> CalculationReceipt:
     """Counts, coverage completeness and the calculation.json link, nothing else."""
     return CalculationReceipt(
@@ -432,16 +429,8 @@ def receipt(
         issue_count=len(response.issues),
         artifact=ReceiptArtifact(
             artifact_id=artifact_id,
-            expires_at=expires_at or response.retrieved_at,
-            files=[
-                file
-                or ReceiptFile(
-                    name="calculation.json",
-                    mime_type="application/json",
-                    size=PLACEHOLDER_SIZE,
-                    uri=f"tuik-artifact://{artifact_id}/calculation.json",
-                )
-            ],
+            expires_at=expires_at,
+            files=[file],
         ),
     )
 
@@ -556,6 +545,7 @@ class CalculationService:
         workbook = isinstance(recipe, WorkbookRecipe)
         response = CalculationResponse(
             source_url=resource.source_url,
+            file_url=file.link.source_url,
             retrieved_at=file.retrieved_at,
             message=(
                 "Derived values, not published by TÜİK. Every result lists its formula, "
@@ -598,7 +588,15 @@ class CalculationService:
             return response
         # Every reply fits the budget. Refuse before writing anything when even the
         # receipt, sized with the largest possible link, would not.
-        if size(receipt(response)) > budget:
+        placeholder = ReceiptFile(
+            name="calculation.json",
+            mime_type="application/json",
+            size=self.catalog.artifacts.max_file,
+            uri=uri(PLACEHOLDER_ID, "calculation.json"),
+            url=self.catalog.artifacts.url(PLACEHOLDER_ID, "calculation.json"),
+        )
+        latest_expiry = datetime.max.replace(tzinfo=UTC)
+        if size(receipt(response, PLACEHOLDER_ID, latest_expiry, placeholder)) > budget:
             raise SourceError(
                 "query_limit_exceeded",
                 "The output budget cannot hold even the artifact receipt of this "
@@ -628,7 +626,11 @@ class CalculationService:
             manifest.artifact_id,
             manifest.expires_at,
             ReceiptFile(
-                name=bundle.name, mime_type=bundle.mime_type, size=bundle.size, uri=bundle.uri
+                name=bundle.name,
+                mime_type=bundle.mime_type,
+                size=bundle.size,
+                uri=bundle.uri,
+                url=bundle.url,
             ),
         )
 
