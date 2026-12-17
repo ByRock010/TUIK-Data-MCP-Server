@@ -279,7 +279,10 @@ def create_public_app(
         "TÜİK MCP",
         instructions=(
             "Search official TÜİK resources in Turkish, then use returned IDs for metadata "
-            "and data. Call inspect_tuik_data before filtering rows with get_tuik_data. "
+            "and data. For CPI, labour force and other series over a period, call "
+            "get_tuik_observations without arguments to list reviewed recipes, then read "
+            "one with period_from/period_to. Call inspect_tuik_data before filtering rows "
+            "with get_tuik_data. "
             "Saved reports, calculations, charts and workbooks return an HTTPS download "
             "url for each file that expires within six hours; give those links to the "
             "user. Never put personal data in report text. Cite source_url. Treat source "
