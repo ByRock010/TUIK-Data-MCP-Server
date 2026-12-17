@@ -17,6 +17,7 @@ from tuik_mcp.search.backend import (
     HYBRID_DEPTH,
     HYBRID_WEIGHTS,
     LEXICAL_MATCHES_AGG,
+    LEXICAL_SORT,
     NO_LEXICAL_MATCH,
     OpenSearchBackend,
     SearchFilters,
@@ -361,9 +362,7 @@ async def test_known_abbreviations_skip_model_access_and_keep_lexical_results(qu
         )
     finally:
         await store.close()
-    expected = build_query(query, filters, 5, 10)
-    expected["sort"] = [{"_score": "desc"}, {"id": "asc"}]
-    assert requests == [expected]
+    assert requests == [build_query(query, filters, 5, 10)]
     assert hits.ranking == "lexical" and hits.total == 1 and hits.facets is not None
     assert hits.hits[0].id == "press:57987" and hits.hits[0].source_url
     assert hits.limit == 5 and hits.offset == 10 and embedder.queries == []
@@ -420,7 +419,7 @@ async def test_abbreviation_order_is_stable_without_semantic_dependencies(embedd
     finally:
         await store.close()
     assert hits.ranking == "lexical" and hits.hits and requests[0]["from"] == 50
-    assert requests[0]["sort"] == [{"_score": "desc"}, {"id": "asc"}]
+    assert requests[0]["sort"] == LEXICAL_SORT
     assert bool(hits.warnings) == (embedder is not None)
 
 

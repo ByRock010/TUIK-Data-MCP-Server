@@ -35,6 +35,18 @@ Kind = Literal["dataset", "bulletin", "metadata", "table", "document_chunk"]
 EXACT_FIELDS = ["title^4", "title.ascii", "description^2", "body", "theme"]
 FUZZY_FIELDS = ["title.ascii", "description", "body"]
 HIGHLIGHT_FIELDS = ["title", "title.ascii", "description", "body"]
+# A multi-word query adds a clause that only documents matching every word (exactly or
+# within the typo clause's distance) satisfy. Without it a short title holding one
+# common word ("Emisyon Değişim Oranı") outranked documents about the whole query
+# ("işsizlik oranı"). Words beyond MAX_COVERAGE_WORDS are not required.
+COVERAGE_BOOST = 1.0
+MAX_COVERAGE_WORDS = 6
+# Equal scores (common for releases of one bulletin series) list the newest first.
+LEXICAL_SORT = [
+    {"_score": "desc"},
+    {"publication_date": {"order": "desc", "missing": "_last"}},
+    {"id": "asc"},
+]
 # Highlighting analyzes at most this many characters of a long bulletin body.
 HIGHLIGHT_MAX_OFFSET = 100_000
 MAX_OFFSET = 1000
@@ -175,6 +187,36 @@ def match_clauses(query: str) -> list[dict]:
     ]
 
 
+def coverage_clause(query: str) -> dict | None:
+    """Score documents that match every word of a multi-word query, or None.
+
+    Each word is matched like the whole query (exact or typo-tolerant), so ASCII
+    typing such as "issizlik orani" is covered too. A document matching a multi-word
+    synonym's expansion ("hayat pahalılığı" → "tüketici fiyat endeksi") through the
+    whole query qualifies as well. A word no document holds leaves the clause
+    unmatched and the ranking as it would be without it.
+    """
+    words = list(dict.fromkeys(turkish_casefold(word) for word in query.split()))
+    if len(words) < 2:
+        return None
+    every_word = {
+        "bool": {
+            "must": [
+                {"dis_max": {"queries": match_clauses(word)}} for word in words[:MAX_COVERAGE_WORDS]
+            ]
+        }
+    }
+    whole_query = {
+        "multi_match": {
+            "query": query,
+            "type": "best_fields",
+            "fields": EXACT_FIELDS,
+            "operator": "and",
+        }
+    }
+    return {"dis_max": {"queries": [every_word, whole_query], "boost": COVERAGE_BOOST}}
+
+
 def highlight_settings() -> dict:
     return {
         "fields": {field: {} for field in HIGHLIGHT_FIELDS},
@@ -206,14 +248,18 @@ def build_query(query: str, filters: SearchFilters, limit: int, offset: int = 0)
         if filters.published_before:
             bounds["lte"] = filters.published_before.isoformat()
         clauses.append({"range": {"publication_date": bounds}})
+    should = match_clauses(query)
+    if coverage := coverage_clause(query):
+        should.append(coverage)
     return {
         "query": {
             "bool": {
-                "should": match_clauses(query),
+                "should": should,
                 "minimum_should_match": 1,
                 "filter": clauses,
             }
         },
+        "sort": deepcopy(LEXICAL_SORT),
         "from": offset,
         "size": limit,
         "track_total_hits": True,
@@ -319,6 +365,8 @@ def build_hybrid_query(
     body = deepcopy(build_query(query, filters, limit, offset))
     # Highlights come from build_highlight_query: they are slow inside a hybrid request.
     del body["highlight"]
+    # Fused ranks order the hybrid results; the lexical tie-break does not apply.
+    del body["sort"]
     lexical = body["query"]
     semantic = {
         "knn": {
@@ -412,8 +460,6 @@ class OpenSearchBackend:
         """The request body and any reason hybrid ranking was not used."""
         lexical = build_query(query, filters, limit, offset)
         if is_statistical_abbreviation(query):
-            # Match the frozen lexical evaluation, including tied scores and later pages.
-            lexical["sort"] = [{"_score": "desc"}, {"id": "asc"}]
             warnings = (
                 [ABBREVIATION_RANKING]
                 if self.embedder is not None and semantic_scope(filters)

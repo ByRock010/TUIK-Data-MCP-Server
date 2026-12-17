@@ -11,14 +11,19 @@ import pytest
 from tuik_mcp.clients.base import HttpClient
 from tuik_mcp.config import Settings
 from tuik_mcp.search.backend import (
+    COVERAGE_BOOST,
     HIGHLIGHT_MAX_OFFSET,
+    LEXICAL_SORT,
+    MAX_COVERAGE_WORDS,
     BackendUnavailable,
     LiteralBackend,
     OpenSearchBackend,
     PortalBackend,
     SearchFilters,
+    build_hybrid_query,
     build_query,
     check_page,
+    match_clauses,
 )
 from tuik_mcp.search.documents import IndexDocument
 from tuik_mcp.search.indexer import OpenSearchStore, prepare, rebuild
@@ -104,6 +109,38 @@ def test_query_matches_all_fields_exactly_and_typos_only_weakly():
     assert body["_source"]["excludes"] == ["body", "description", "embedding"]
     assert body["highlight"]["max_analyzer_offset"] == HIGHLIGHT_MAX_OFFSET
     assert set(body["highlight"]["fields"]) == {"title", "title.ascii", "description", "body"}
+
+
+def test_multi_word_queries_add_an_every_word_clause():
+    body = build_query("İşsizlik  oranı işsizlik", SearchFilters(), 10)
+    exact, fuzzy, coverage = body["query"]["bool"]["should"]
+    assert [exact, fuzzy] == match_clauses("İşsizlik  oranı işsizlik")
+    every_word, whole_query = coverage["dis_max"]["queries"]
+    assert coverage["dis_max"]["boost"] == COVERAGE_BOOST
+    # Each distinct word must match, exactly or within the typo clause's distance.
+    assert every_word["bool"]["must"] == [
+        {"dis_max": {"queries": match_clauses("işsizlik")}},
+        {"dis_max": {"queries": match_clauses("oranı")}},
+    ]
+    # A multi-word synonym's expansion qualifies through the whole query.
+    assert whole_query["multi_match"]["operator"] == "and"
+    assert "fuzziness" not in whole_query["multi_match"]
+    # The clause only adds score: any single matching clause still returns a document.
+    assert body["query"]["bool"]["minimum_should_match"] == 1
+
+
+def test_single_words_have_no_coverage_clause_and_long_queries_are_bounded():
+    assert len(build_query("issizlik", SearchFilters(), 10)["query"]["bool"]["should"]) == 2
+    words = " ".join(f"kelime{i}" for i in range(MAX_COVERAGE_WORDS + 3))
+    coverage = build_query(words, SearchFilters(), 10)["query"]["bool"]["should"][2]
+    assert len(coverage["dis_max"]["queries"][0]["bool"]["must"]) == MAX_COVERAGE_WORDS
+
+
+def test_tied_scores_list_the_newest_release_first_except_in_hybrid_fusion():
+    body = build_query("konut satış", SearchFilters(), 10)
+    assert body["sort"] == LEXICAL_SORT
+    assert LEXICAL_SORT[1] == {"publication_date": {"order": "desc", "missing": "_last"}}
+    assert "sort" not in build_hybrid_query("konut satış", SearchFilters(), 10, 0, [0.0])
 
 
 def test_query_filters_and_paging_are_validated():

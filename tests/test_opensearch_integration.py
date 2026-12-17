@@ -87,6 +87,23 @@ async def indexed():
             downloadable=True,
             source_url="https://veriportali.tuik.gov.tr/tr/press/900000003",
         ),
+        # Two releases whose text ties; the ID order alone would list the older one first.
+        IndexDocument(
+            id="press:900000010",
+            kind="bulletin",
+            title="Konut Satış İstatistikleri",
+            theme=["İnşaat ve Konut"],
+            publication_date="2026-08-01",
+            source_url="https://veriportali.tuik.gov.tr/tr/press/900000010",
+        ),
+        IndexDocument(
+            id="press:900000011",
+            kind="bulletin",
+            title="Konut Satış İstatistikleri",
+            theme=["İnşaat ve Konut"],
+            publication_date="2026-09-01",
+            source_url="https://veriportali.tuik.gov.tr/tr/press/900000011",
+        ),
     ]
     try:
         payloads, _ = prepare(documents, STAMP)
@@ -124,6 +141,12 @@ async def test_straight_and_curly_apostrophes_and_ascii(indexed, query):
 async def test_abbreviation_synonyms_do_not_cross_to_producer_prices(indexed, query):
     hits = await indexed.search(query, SearchFilters(), 10)
     assert [h.id for h in hits.hits] == ["press:900000002"]
+
+
+async def test_tied_releases_list_the_newest_first(indexed):
+    hits = await indexed.search("konut satış", SearchFilters(kinds=["bulletin"]), 10)
+    assert [h.id for h in hits.hits] == ["press:900000011", "press:900000010"]
+    assert hits.hits[0].score == hits.hits[1].score
 
 
 async def test_combined_filters_metadata_and_inclusive_date_bounds(indexed):
