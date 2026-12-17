@@ -26,8 +26,8 @@ TITLES = {
     "finance": ("Fiyatlar ve işgücü", "Prices and labour"),
     "manufacturing": ("İmalat ve dış ticaret", "Manufacturing and trade"),
     "local_policy": (
-        "Ankara ili nüfusu ve yaş bağımlılığı",
-        "Ankara province population and age dependency",
+        "Ankara ili erkek nüfusu ve yaş bağımlılığı",
+        "Ankara province male population and age dependency",
     ),
 }
 SCOPE = {
@@ -106,8 +106,8 @@ def sector_spec(sector: Sector, language: Language, preset: ThemePreset) -> Repo
                 "rate_gap",
                 LABOUR,
                 labour,
-                "Arındırılmış işsizlik oranı",
-                "Seasonally adjusted unemployment rate",
+                "İşsizlik oranının yıllık farkı",
+                "Year-on-year change in the unemployment rate",
                 kind="calculation",
                 operation="pp_difference",
                 basis="same_period_previous_year",
