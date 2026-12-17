@@ -1,7 +1,7 @@
 import os
 from importlib import metadata
 
-from pydantic import BaseModel, Field, HttpUrl, field_validator
+from pydantic import BaseModel, Field, HttpUrl, SecretStr, field_validator
 
 PORTAL = "https://veriportali.tuik.gov.tr"
 CLASSIFICATION = "https://siniflama.tuik.gov.tr"
@@ -14,6 +14,8 @@ ALLOWED_HOSTS = frozenset(
         "databrowser2.tuik.gov.tr",
         "nip.tuik.gov.tr",
         "biruni.tuik.gov.tr",
+        # The official SDMX web service; it needs a user's API key (see api_key).
+        "nsiws.tuik.gov.tr",
     }
 )
 
@@ -30,6 +32,9 @@ USER_AGENT = f"Mozilla/5.0 (compatible; tuik-mcp/{_release()}; public statistica
 
 
 class Settings(BaseModel):
+    # Optional personal TÜİK API key (TUIK_API_KEY) for the official SDMX service.
+    # Unset keeps every tool anonymous; the public and hosted profiles never set it.
+    api_key: SecretStr | None = Field(default=None, max_length=512)
     # Optional indexed-search backend; unset keeps literal/portal search.
     opensearch_url: HttpUrl | None = None
     opensearch_index: str = Field(
@@ -89,7 +94,9 @@ class Settings(BaseModel):
     # Keep the exact source file in each bundle so every figure can be re-checked.
     artifact_retain_sources: bool = True
 
-    @field_validator("opensearch_url", "embedding_cache_dir", "artifact_dir", mode="before")
+    @field_validator(
+        "opensearch_url", "embedding_cache_dir", "artifact_dir", "api_key", mode="before"
+    )
     @classmethod
     def blank_search_url_is_unset(cls, value):
         return None if isinstance(value, str) and not value.strip() else value

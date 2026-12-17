@@ -38,6 +38,7 @@ from tuik_mcp.models.search import (
 )
 from tuik_mcp.parsers.profile import UnknownColumnsError
 from tuik_mcp.parsers.query import QueryError, evaluate
+from tuik_mcp.sdmx.service import SdmxService
 from tuik_mcp.search.backend import (
     BackendUnavailable,
     LiteralBackend,
@@ -119,6 +120,7 @@ class CatalogService:
         self.portal = files.portal if files is not None else TuikPortal(http)
         self.classifications = ClassificationClient(http)
         self.databrowser = DataBrowser(http)
+        self.sdmx = SdmxService(http)
         self.cache = cache if cache is not None else MemoryTTLCache()
         self._dataset_lock = dataset_lock if dataset_lock is not None else asyncio.Lock()
         self._dataset_cache = dataset_cache if dataset_cache is not None else self.cache

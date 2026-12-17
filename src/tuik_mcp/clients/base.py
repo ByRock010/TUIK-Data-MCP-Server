@@ -67,6 +67,7 @@ class HttpClient:
         max_bytes: int | None = None,
         classify_status: bool = False,
         download: bool = False,
+        follow_redirects: bool = True,
         **kwargs,
     ) -> httpx.Response:
         official_url(url, fetch=True)
@@ -93,7 +94,12 @@ class HttpClient:
                                 raise SourceError(
                                     "unsafe_redirect", str(exc), original_url
                                 ) from exc
-                            if redirect == 3 or not response.headers.get("location"):
+                            # Credentialed requests never follow a redirect anywhere.
+                            if (
+                                not follow_redirects
+                                or redirect == 3
+                                or not response.headers.get("location")
+                            ):
                                 raise SourceError(
                                     "redirect_error", "Invalid redirect", original_url
                                 )

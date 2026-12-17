@@ -29,6 +29,7 @@ with the [public MCP guide](docs/PUBLIC_MCP.md). See the
 | `read_tuik_document(resource_id, page=1, max_chars=8000, offset=0, tables=False)` | Read a PDF page with bounded text and continuation; optional best-effort page tables |
 | `list_tuik_themes()` | Current major statistical categories |
 | `search_tuik_classifications(query, limit=10)` | Classification Server search, including NACE |
+| `query_tuik_sdmx(dataflow=None, version=None, search=None, dimension=None, filters=None, start_period=None, end_period=None, last_n=None, offset=0, limit=100)` | Optional, needs `TUIK_API_KEY`: search every dataflow of TÜİK's official SDMX service, read its dimensions and codes, and fetch only the selected series and periods |
 
 Every response includes `source_url`, `retrieved_at` (UTC) and `publisher`.
 Collections also include provenance for individual records. Missing fields are
@@ -466,6 +467,39 @@ exports PNG, SVG, exact TÜİK counts and the approved HDX boundary snapshot.
 
 `query_tuik_dimensions` inspects versioned dimension codelists and queries
 bounded selections for six audited flows. See the [dimensional data contract](docs/DIMENSIONAL_DATA.md).
+
+## Official SDMX service (optional API key)
+
+`query_tuik_sdmx` reads TÜİK's official SDMX web service (`nsiws.tuik.gov.tr`).
+Unlike the anonymous tools it reaches every published dataflow and lets TÜİK do
+the filtering: dimension codes, `start_period`/`end_period` and `last_n` latest
+observations per series, so only the selected rows come back.
+
+The service needs your own API key. Sign in at
+[Veri Portalı](https://veriportali.tuik.gov.tr), open **Kullanıcı Bilgileri** and
+create an **API Anahtarı** (SMS verification). Then pass it to the local server:
+
+```json
+{
+  "mcpServers": {
+    "tuik": {
+      "command": "/absolute/path/to/TUIK-Data-MCP-Server/.venv/bin/tuik-mcp",
+      "env": { "TUIK_API_KEY": "your-key" }
+    }
+  }
+}
+```
+
+The server exchanges the key for a short-lived token at `giris.tuik.gov.tr`,
+sends the key and token only to those two TÜİK hosts, never follows a redirect
+with them and never logs them. Without a key the tool answers
+`sdmx_not_configured` and every other tool works as before. The public and hosted
+HTTP profiles do not offer this tool, so one user's key is never shared.
+
+Typical flow: `query_tuik_sdmx(search="tüketici fiyat")`, then
+`query_tuik_sdmx(dataflow="DF_...")` for the ordered dimensions,
+`dimension="..."` to list codes, and finally `filters={"DIM": ["CODE"]}` with a
+period range or `last_n` for data.
 
 ## Typed observations
 
